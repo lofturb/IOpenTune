@@ -22,7 +22,8 @@ IPA ya publicados en GitHub **Releases**:
 
 | Versión | Release | IPA | Tamaño |
 | --- | --- | --- | --- |
-| 1.1.0 (última) | `build-20261108-182150` | `com.lofturb.opentune9_1.1.0.ipa` | 838 711 bytes |
+| 1.2.0 (última) | `build-20261231-234134` | `com.lofturb.opentune9_1.2.0.ipa` | 930 000 bytes |
+| 1.1.0 | `build-20261108-182150` | `com.lofturb.opentune9_1.1.0.ipa` | 838 711 bytes |
 | 1.0.4 | `build-20261107-*` | `com.lofturb.opentune9_1.0.4.ipa` | 514 629 bytes |
 | 1.0.3 | — | `com.lofturb.opentune9_1.0.3.ipa` | 512 085 bytes |
 | 1.0.2 | — | `com.lofturb.opentune9_1.0.2.ipa` | 511 814 bytes |
