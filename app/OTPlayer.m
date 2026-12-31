@@ -162,6 +162,18 @@ static void *OTPlayerItemStatusContext = &OTPlayerItemStatusContext;
 {
     NSString *mime = [self.streamMimeType lowercaseString];
     if (mime.length == 0) {
+        OTItem *item = self.currentItem;
+        if (item.isLocalFile) {
+            NSString *ext = [[item.localPath pathExtension] lowercaseString];
+            if (ext.length == 0) return nil;
+            if ([ext isEqualToString:@"m4a"] || [ext isEqualToString:@"mp4"] || [ext isEqualToString:@"aac"]) return @"M4A";
+            if ([ext isEqualToString:@"mp3"]) return @"MP3";
+            if ([ext isEqualToString:@"flac"]) return @"FLAC";
+            if ([ext isEqualToString:@"wav"]) return @"WAV";
+            if ([ext isEqualToString:@"ogg"] || [ext isEqualToString:@"opus"]) return @"OGG";
+            if ([ext isEqualToString:@"aif"] || [ext isEqualToString:@"aiff"]) return @"AIFF";
+            return [ext uppercaseString];
+        }
         return nil;
     }
     if ([mime rangeOfString:@"webm"].location != NSNotFound) {

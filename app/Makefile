@@ -38,7 +38,12 @@ OpenTune9_FILES = \
 	OTMoodViewController.m \
 	OTCollectionViewController.m \
 	OTPlayerViewController.m \
-	OTSettingsViewController.m
+	OTSettingsViewController.m \
+	OTLocalMedia.m \
+	OTDiskBrowserViewController.m \
+	OTNewPlaylistViewController.m \
+	OTPlaylistDetailViewController.m \
+	OTAddMusicViewController.m
 
 OpenTune9_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore AVFoundation \
 	MediaPlayer CoreMedia CoreText ImageIO Security CFNetwork \

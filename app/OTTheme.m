@@ -965,6 +965,23 @@ static void OTDrawLine(CGContextRef ctx, CGFloat x1, CGFloat y1, CGFloat x2, CGF
             CGContextStrokePath(ctx);
             break;
         }
+        case OTIconFolder: {
+            UIBezierPath *folder = [UIBezierPath bezierPath];
+            [folder moveToPoint:CGPointMake(3.2, 7.4)];
+            [folder addLineToPoint:CGPointMake(8.8, 7.4)];
+            [folder addLineToPoint:CGPointMake(11.0, 9.8)];
+            [folder addLineToPoint:CGPointMake(20.4, 9.8)];
+            [folder addQuadCurveToPoint:CGPointMake(21.6, 11.0) controlPoint:CGPointMake(21.6, 9.8)];
+            [folder addLineToPoint:CGPointMake(21.6, 18.6)];
+            [folder addQuadCurveToPoint:CGPointMake(20.4, 19.8) controlPoint:CGPointMake(21.6, 19.8)];
+            [folder addLineToPoint:CGPointMake(4.0, 19.8)];
+            [folder addQuadCurveToPoint:CGPointMake(2.8, 18.6) controlPoint:CGPointMake(2.8, 19.8)];
+            [folder addLineToPoint:CGPointMake(2.8, 8.6)];
+            [folder addQuadCurveToPoint:CGPointMake(3.2, 7.4) controlPoint:CGPointMake(2.8, 7.4)];
+            [folder closePath];
+            [folder stroke];
+            break;
+        }
         default: {
             CGContextStrokeEllipseInRect(ctx, CGRectMake(4.0, 4.0, 16.0, 16.0));
             break;

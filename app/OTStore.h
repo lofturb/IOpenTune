@@ -12,6 +12,8 @@
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) NSMutableArray<OTItem *> *items;
 @property (nonatomic, assign) NSTimeInterval createdAt;
+// Las canciones de OpenTune que se añadan se descargan para escuchar sin conexión.
+@property (nonatomic, assign) BOOL autoDownload;
 
 - (NSDictionary *)dictionaryRepresentation;
 + (instancetype)playlistFromDictionary:(NSDictionary *)dictionary;
@@ -45,6 +47,8 @@
 - (void)deletePlaylistWithId:(NSString *)playlistId;
 - (void)renamePlaylistWithId:(NSString *)playlistId name:(NSString *)name;
 - (BOOL)addItem:(OTItem *)item toPlaylistWithId:(NSString *)playlistId;
+- (NSInteger)addItems:(NSArray<OTItem *> *)items toPlaylistWithId:(NSString *)playlistId;
+- (void)savePlaylist:(OTPlaylist *)playlist;
 - (void)removeItem:(OTItem *)item fromPlaylistWithId:(NSString *)playlistId;
 - (OTPlaylist *)playlistWithId:(NSString *)playlistId;
 - (BOOL)containsItem:(OTItem *)item inPlaylistWithId:(NSString *)playlistId;

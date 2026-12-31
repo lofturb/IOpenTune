@@ -416,6 +416,7 @@ NSInteger OTDurationFromText(NSString *text)
     if (self.title) dict[@"title"] = self.title;
     if (self.subtitle) dict[@"subtitle"] = self.subtitle;
     if (self.thumbnailURL) dict[@"thumbnailURL"] = self.thumbnailURL;
+    if (self.localPath) dict[@"localPath"] = self.localPath;
     if (self.artistsText) dict[@"artistsText"] = self.artistsText;
     if (self.albumText) dict[@"albumText"] = self.albumText;
     if (self.yearText) dict[@"yearText"] = self.yearText;
@@ -441,6 +442,7 @@ NSInteger OTDurationFromText(NSString *text)
     item.title = OTSafeString(dictionary[@"title"]);
     item.subtitle = OTSafeString(dictionary[@"subtitle"]);
     item.thumbnailURL = OTSafeString(dictionary[@"thumbnailURL"]);
+    item.localPath = OTSafeString(dictionary[@"localPath"]);
     item.artistsText = OTSafeString(dictionary[@"artistsText"]);
     item.albumText = OTSafeString(dictionary[@"albumText"]);
     item.yearText = OTSafeString(dictionary[@"yearText"]);
@@ -451,7 +453,7 @@ NSInteger OTDurationFromText(NSString *text)
     item.type = [dictionary[@"type"] integerValue];
     item.explicitContent = [dictionary[@"explicitContent"] boolValue];
     item.isDownloaded = [dictionary[@"isDownloaded"] boolValue];
-    return item.itemId.length > 0 || item.browseId.length > 0 ? item : nil;
+    return item.itemId.length > 0 || item.browseId.length > 0 || item.localPath.length > 0 ? item : nil;
 }
 
 - (NSString *)displaySubtitle
@@ -467,7 +469,13 @@ NSInteger OTDurationFromText(NSString *text)
 
 - (BOOL)isPlayable
 {
-    return (self.type == OTItemTypeSong || self.type == OTItemTypeVideo) && self.itemId.length > 0;
+    return (self.type == OTItemTypeSong || self.type == OTItemTypeVideo) &&
+           (self.itemId.length > 0 || self.localPath.length > 0);
+}
+
+- (BOOL)isLocalFile
+{
+    return self.localPath.length > 0;
 }
 
 @end

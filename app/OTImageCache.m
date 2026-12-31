@@ -139,6 +139,19 @@ static NSString *OTSHA1(NSString *string)
         [self finishKey:key image:nil];
         return;
     }
+    if (url.isFileURL) {
+        // Portadas extraidas de archivos locales: se leen del disco sin red.
+        NSString *filePath = url.path;
+        __weak typeof(self) weakSelf = self;
+        [self.decodeQueue addOperationWithBlock:^{
+            NSData *localData = [NSData dataWithContentsOfFile:filePath];
+            UIImage *localImage = [OTImageCache decodeData:localData maxPixelSize:px];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf finishKey:key image:localImage];
+            });
+        }];
+        return;
+    }
 
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     [request setValue:@"Mozilla/5.0 (iPad; CPU OS 9_3 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Version/9.0 Mobile/13E233 Safari/601.1"

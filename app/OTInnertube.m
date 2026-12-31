@@ -163,6 +163,9 @@ static NSDictionary *OTAndroidMusicClient(void)
 @interface OTInnertube ()
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, assign) BOOL visitorDataRefreshed;
+// Solo para la resolucion de streaming: si la sesion guardada falla,
+// se prueba una vez como anonimo sin borrar la cookie del usuario.
+@property (nonatomic, assign) BOOL streamUsesAnonymousSession;
 @end
 
 @implementation OTInnertube
@@ -298,7 +301,7 @@ static NSDictionary *OTAndroidMusicClient(void)
 
     NSMutableDictionary *user = [NSMutableDictionary dictionary];
     user[@"lockedSafetyMode"] = @NO;
-    if (self.dataSyncId.length > 0 && [client[@"loginSupported"] boolValue]) {
+    if (self.dataSyncId.length > 0 && !self.streamUsesAnonymousSession && [client[@"loginSupported"] boolValue]) {
         user[@"onBehalfOfUser"] = self.dataSyncId;
     }
 
@@ -360,7 +363,7 @@ static NSDictionary *OTAndroidMusicClient(void)
     if (self.visitorData.length > 0) {
         [request setValue:self.visitorData forHTTPHeaderField:@"X-Goog-Visitor-Id"];
     }
-    if (self.cookie.length > 0) {
+    if (self.cookie.length > 0 && !self.streamUsesAnonymousSession) {
         [request setValue:self.cookie forHTTPHeaderField:@"cookie"];
         NSString *authorization = [self authorizationHeader];
         if (authorization) {
@@ -707,7 +710,9 @@ static NSDictionary *OTAndroidMusicClient(void)
 - (NSArray *)streamClientsForSession
 {
     // Si hay sesión iniciada, los clientes que admiten login van primero.
-    if ([self isLoggedIn]) {
+    // Si la sesión guardada falla y se reintenta como anónimo, se usa la
+    // misma cadena que sin sesión.
+    if ([self isLoggedIn] && !self.streamUsesAnonymousSession) {
         return @[OTVisionOSClient(), OTAndroidMusicClient(), OTVrClient(), OTIOSClient(), OTWebRemixClient()];
     }
     return @[OTVisionOSClient(), OTVrClient(), OTIOSClient(), OTAndroidMusicClient(), OTWebRemixClient()];
@@ -737,9 +742,11 @@ static NSDictionary *OTAndroidMusicClient(void)
 
 - (void)finishStreamFailure:(NSDictionary *)note completion:(OTStreamCompletion)completion
 {
+    self.streamUsesAnonymousSession = NO;
     BOOL needsLogin = [note[@"login"] boolValue];
+    BOOL triedAnonymous = [note[@"anonymousAttempted"] boolValue];
     NSString *message;
-    if (needsLogin && ![self isLoggedIn]) {
+    if (needsLogin && (![self isLoggedIn] || triedAnonymous)) {
         message = @"YouTube ha bloqueado esta conexión (control anti-bot). Inicia sesión en Ajustes → Cuenta o pulsa ▶ para reintentar en unos minutos.";
     } else if (needsLogin) {
         message = @"YouTube rechazó esta canción. Puede que tu sesión haya caducado: vuelve a iniciar sesión en Ajustes → Cuenta.";
@@ -838,6 +845,7 @@ static NSDictionary *OTAndroidMusicClient(void)
                 avoidMime:(NSString *)avoidMime
                completion:(OTStreamCompletion)completion
 {
+    self.streamUsesAnonymousSession = NO;
     if (videoId.length == 0) {
         completion(nil, nil, nil, [self errorWithMessage:@"Canción sin identificador"]);
         return;
@@ -935,6 +943,28 @@ static NSDictionary *OTAndroidMusicClient(void)
             }
             if (reason.length > 0) {
                 note[@"reason"] = reason;
+            }
+            if ((loginRequired || botCheck) && [strongSelf isLoggedIn] &&
+                !strongSelf.streamUsesAnonymousSession && ![note[@"anonymousAttempted"] boolValue]) {
+                // La sesion guardada puede estar caducada y provocar el aviso
+                // anti-bot. Se reintenta UNA vez como anonimo con visitante
+                // nuevo, sin borrar la cookie del usuario.
+                note[@"anonymousAttempted"] = @YES;
+                strongSelf.streamUsesAnonymousSession = YES;
+                [strongSelf refreshVisitorDataWithCompletion:^(NSString *visitorData) {
+                    if (visitorData.length > 0) {
+                        [strongSelf tryStreamClients:[strongSelf streamClientsForSession]
+                                               index:0
+                                             attempt:0
+                                             videoId:videoId
+                                           avoidMime:avoidMime
+                                                note:note
+                                          completion:completion];
+                    } else {
+                        [strongSelf finishStreamFailure:note completion:completion];
+                    }
+                }];
+                return;
             }
             if ((loginRequired || botCheck) && ![strongSelf isLoggedIn]) {
                 // El visitante caduca: se renueva una vez y se reintenta la
@@ -1060,6 +1090,7 @@ static NSDictionary *OTAndroidMusicClient(void)
             return;
         }
         if (acceptable) {
+            strongSelf.streamUsesAnonymousSession = NO;
             completion(url, candidate[@"mime"], candidate[@"client"], nil);
         } else {
             [strongSelf tryCandidates:candidates

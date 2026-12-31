@@ -7,6 +7,8 @@
 #import "OTInnertube.h"
 #import "OTStore.h"
 
+NSString *const OTDownloadsDidChangeNotification = @"OTDownloadsDidChangeNotification";
+
 @interface OTDownloads () <NSURLSessionDataDelegate>
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableData *> *buffers;
@@ -52,7 +54,7 @@
 
 - (BOOL)isDownloadingItem:(OTItem *)item
 {
-    return item.itemId.length > 0 && self.tasks[item.itemId] != nil;
+    return item.itemId.length > 0 && (self.tasks[item.itemId] != nil || self.pendingItems[item.itemId] != nil);
 }
 
 - (void)downloadItem:(OTItem *)item
@@ -83,6 +85,9 @@
     self.progressBlocks[item.itemId] = [progress copy];
     self.completionBlocks[item.itemId] = [completion copy];
     self.pendingItems[item.itemId] = item;
+    [[NSNotificationCenter defaultCenter] postNotificationName:OTDownloadsDidChangeNotification
+                                                        object:self
+                                                      userInfo:@{@"itemId": item.itemId, @"progress": @0.0}];
 
     __weak typeof(self) weakSelf = self;
     [[OTInnertube shared] streamURLForVideo:item.itemId completion:^(NSURL *url, NSString *mimeType, NSString *clientName, NSError *error) {
@@ -96,8 +101,12 @@
         }
         NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
         request.timeoutInterval = 30.0;
-        [request setValue:@"com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"
-       forHTTPHeaderField:@"User-Agent"];
+        // La URL la emitio un cliente concreto (VISIONOS, etc.): googlevideo
+        // exige el mismo User-Agent para servir el archivo completo.
+        NSString *userAgent = [[OTInnertube shared] userAgentForClientName:clientName];
+        if (userAgent.length > 0) {
+            [request setValue:userAgent forHTTPHeaderField:@"User-Agent"];
+        }
         NSURLSessionDataTask *task = [strongSelf.session dataTaskWithRequest:request];
         task.taskDescription = item.itemId;
         strongSelf.buffers[item.itemId] = [NSMutableData data];
@@ -112,7 +121,14 @@
     if (task) {
         [task cancel];
     }
-    [self cleanupItemId:item.itemId];
+    NSString *itemId = [item.itemId copy];
+    [self cleanupItemId:itemId];
+    NSError *cancelled = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:OTDownloadsDidChangeNotification
+                                                        object:self
+                                                      userInfo:@{@"itemId": itemId ?: @"",
+                                                                 @"success": @NO,
+                                                                 @"error": cancelled}];
 }
 
 #pragma mark - NSURLSessionDataDelegate
@@ -172,6 +188,9 @@ didReceiveResponse:(NSURLResponse *)response
             if (block) {
                 block(progress);
             }
+            [[NSNotificationCenter defaultCenter] postNotificationName:OTDownloadsDidChangeNotification
+                                                                object:self
+                                                              userInfo:@{@"itemId": itemId, @"progress": @(progress)}];
         }
     }
 }
@@ -242,6 +261,17 @@ didCompleteWithError:(NSError *)error
         progress(1.0);
     }
     [self cleanupItemId:itemId];
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    info[@"itemId"] = itemId ?: @"";
+    info[@"success"] = @(success);
+    if (path) info[@"path"] = path;
+    if (error) info[@"error"] = error;
+    [[NSNotificationCenter defaultCenter] postNotificationName:OTDownloadsDidChangeNotification
+                                                        object:self
+                                                      userInfo:info];
+    if (success) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+    }
     if (completion) {
         completion(success, error, path);
     }

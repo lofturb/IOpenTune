@@ -40,6 +40,11 @@ app/
   OTSearchViewController.*     búsqueda con sugerencias e historial
   OTMoodViewController.*       géneros y ánimos
   OTLibraryViewController.*    favoritos, descargas, listas, historial y stats
+  OTNewPlaylistViewController.* crear lista con nombre y descarga automática
+  OTPlaylistDetailViewController.* detalle de lista, búsqueda, filtros y cola
+  OTDiskBrowserViewController.* explorar el disco del iPad y elegir música
+  OTAddMusicViewController.*  buscar canciones de OpenTune y añadirlas a la lista
+  OTLocalMedia.*              archivos de audio locales (metadatos y duración)
   OTCollectionViewController.* álbum, lista, artista y categoría
   OTPlayerViewController.*     reproductor completo, cola y letras
   OTSettingsViewController.*   cuenta, tema, calidad, datos y acerca de

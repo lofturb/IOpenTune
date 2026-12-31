@@ -30,6 +30,8 @@ typedef NS_ENUM(NSInteger, OTSectionStyle) {
 @property (nonatomic, copy) NSString *thumbnailURL;
 // Hasta 4 portadas para dibujar el mosaico de las listas (como OpenTune).
 @property (nonatomic, strong) NSArray<NSString *> *mosaicURLs;
+// Ruta a un archivo de audio del iPad (listas locales desde el disco).
+@property (nonatomic, copy) NSString *localPath;
 @property (nonatomic, copy) NSString *artistsText;
 @property (nonatomic, copy) NSString *albumText;
 @property (nonatomic, copy) NSString *yearText;
@@ -53,6 +55,7 @@ typedef NS_ENUM(NSInteger, OTSectionStyle) {
 
 - (NSString *)displaySubtitle;
 - (BOOL)isPlayable;
+- (BOOL)isLocalFile;
 
 @end
 

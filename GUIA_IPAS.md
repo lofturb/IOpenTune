@@ -53,7 +53,7 @@ Copias locales en `dist/` (versiones 1.0.0 a 1.0.4) con su SHA-256:
 
 | App | Bundle ID | Ejecutable | Versión de la app |
 | --- | --- | --- | --- |
-| OpenTune 9 | `com.lofturb.opentune9` | `OpenTune9` | 1.1.0 |
+| OpenTune 9 | `com.lofturb.opentune9` | `OpenTune9` | 1.2.0 |
 | iTube | `com.lofturb.itube` | `iTube` | 1.0.0 |
 
 ## 2. De dónde salen los IPA (GitHub Actions)

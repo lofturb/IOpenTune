@@ -10,6 +10,10 @@
 #import "OTRootViewController.h"
 #import "OTSettingsViewController.h"
 #import "OTComponents.h"
+#import "OTNewPlaylistViewController.h"
+#import "OTPlaylistDetailViewController.h"
+#import "OTDiskBrowserViewController.h"
+#import "OTLocalMedia.h"
 
 typedef NS_ENUM(NSInteger, OTLibraryTab) {
     OTLibraryTabFavorites = 0,
@@ -34,6 +38,12 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
 @property (nonatomic, assign) NSInteger sortMode;
 @property (nonatomic, assign) BOOL sortAscending;
 @property (nonatomic, assign) CGFloat headerHeight;
+
+// Pestana de listas: buscador, tarjeta "Crear lista desde carpeta" y FAB.
+@property (nonatomic, strong) UIView *playlistHeaderContainer;
+@property (nonatomic, strong) UITextField *playlistSearchField;
+@property (nonatomic, copy) NSString *playlistSearchQuery;
+@property (nonatomic, strong) UIButton *newPlaylistFAB;
 
 @end
 
@@ -77,6 +87,8 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
     [self.view addSubview:self.chipsView];
 
     [self buildHeader];
+    [self buildPlaylistHeader];
+    [self buildNewPlaylistFAB];
 
     self.rightButton.hidden = YES;
 
@@ -110,6 +122,20 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
     self.emptyView.frame = CGRectMake(0, tableY, width, self.view.bounds.size.height - tableY - 80.0);
     self.spinner.center = CGPointMake(width / 2.0, self.view.bounds.size.height / 2.0);
     [self layoutHeaderForWidth:width];
+    UIView *currentHeader = (self.tab == OTLibraryTabPlaylists) ? self.playlistHeaderContainer : self.headerContainer;
+    CGFloat headerH = currentHeader.frame.size.height;
+    self.emptyView.frame = CGRectMake(0, tableY + headerH, width,
+                                      MAX(120.0, self.view.bounds.size.height - tableY - headerH - OTBottomInset()));
+    if (self.tab == OTLibraryTabPlaylists) {
+        self.emptyView.hidden = (self.sections.count > 0);
+    }
+    self.newPlaylistFAB.hidden = (self.tab != OTLibraryTabPlaylists);
+    if (!self.newPlaylistFAB.hidden) {
+        CGFloat fabWidth = 176.0;
+        self.newPlaylistFAB.frame = CGRectMake(width - 20.0 - fabWidth,
+                                               self.view.bounds.size.height - OTBottomInset() - 52.0 - 10.0,
+                                               fabWidth, 52.0);
+    }
 }
 
 - (void)dealloc
@@ -118,6 +144,106 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
 }
 
 #pragma mark - Cabecera (orden + tarjetas rapidas)
+
+- (void)buildPlaylistHeader
+{
+    self.playlistHeaderContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 166.0)];
+    self.playlistHeaderContainer.backgroundColor = [OTTheme background];
+
+    UIView *searchBackground = [[UIView alloc] initWithFrame:CGRectZero];
+    searchBackground.backgroundColor = [OTTheme surfaceContainer];
+    searchBackground.layer.cornerRadius = 23.0;
+    searchBackground.layer.borderWidth = 1.0;
+    searchBackground.layer.borderColor = [OTTheme cardBorder].CGColor;
+    searchBackground.tag = 10;
+    [self.playlistHeaderContainer addSubview:searchBackground];
+
+    UIImageView *searchIcon = [[UIImageView alloc] initWithFrame:CGRectMake(16.0, 12.0, 20.0, 20.0)];
+    searchIcon.image = [OTTheme icon:OTIconSearch size:20];
+    searchIcon.tintColor = [OTTheme secondaryText];
+    searchIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [searchBackground addSubview:searchIcon];
+
+    self.playlistSearchField = [[UITextField alloc] initWithFrame:CGRectZero];
+    self.playlistSearchField.font = [OTTheme bodyLarge];
+    self.playlistSearchField.textColor = [OTTheme text];
+    self.playlistSearchField.tintColor = [OTTheme primary];
+    self.playlistSearchField.attributedPlaceholder =
+        [[NSAttributedString alloc] initWithString:@"Buscar en tus listas"
+                                        attributes:@{NSForegroundColorAttributeName: [OTTheme outline]}];
+    self.playlistSearchField.returnKeyType = UIReturnKeySearch;
+    self.playlistSearchField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.playlistSearchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.playlistSearchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    [self.playlistSearchField addTarget:self action:@selector(playlistSearchChanged:)
+                       forControlEvents:UIControlEventEditingChanged];
+    self.playlistSearchField.tag = 11;
+    [searchBackground addSubview:self.playlistSearchField];
+
+    UIControl *folderCard = [[UIControl alloc] initWithFrame:CGRectZero];
+    folderCard.backgroundColor = [OTTheme surface];
+    folderCard.layer.cornerRadius = 22.0;
+    folderCard.layer.borderWidth = 1.0;
+    folderCard.layer.borderColor = [OTTheme cardBorder].CGColor;
+    folderCard.tag = 20;
+    [folderCard addTarget:self action:@selector(createPlaylistFromFolder) forControlEvents:UIControlEventTouchUpInside];
+    [self.playlistHeaderContainer addSubview:folderCard];
+
+    UIView *folderIconCircle = [[UIView alloc] initWithFrame:CGRectMake(16.0, 20.0, 48.0, 48.0)];
+    folderIconCircle.backgroundColor = [OTTheme primaryContainer];
+    folderIconCircle.layer.cornerRadius = 24.0;
+    folderIconCircle.userInteractionEnabled = NO;
+    [folderCard addSubview:folderIconCircle];
+
+    UIImageView *folderIcon = [[UIImageView alloc] initWithFrame:CGRectMake(12.0, 12.0, 24.0, 24.0)];
+    folderIcon.image = [OTTheme icon:OTIconFolder size:24];
+    folderIcon.tintColor = [OTTheme primary];
+    folderIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [folderIconCircle addSubview:folderIcon];
+
+    UILabel *folderTitle = [[UILabel alloc] initWithFrame:CGRectZero];
+    folderTitle.font = [OTTheme titleMedium];
+    folderTitle.textColor = [OTTheme text];
+    folderTitle.text = @"Crear lista desde carpeta";
+    folderTitle.tag = 21;
+    [folderCard addSubview:folderTitle];
+
+    UILabel *folderSubtitle = [[UILabel alloc] initWithFrame:CGRectZero];
+    folderSubtitle.font = [OTTheme bodySmall];
+    folderSubtitle.textColor = [OTTheme secondaryText];
+    folderSubtitle.text = @"Elige una carpeta del iPad y añade toda su música";
+    folderSubtitle.numberOfLines = 2;
+    folderSubtitle.tag = 22;
+    [folderCard addSubview:folderSubtitle];
+
+    UIImageView *chevron = [[UIImageView alloc] initWithFrame:CGRectZero];
+    chevron.image = [OTTheme icon:OTIconChevronRight size:20];
+    chevron.tintColor = [OTTheme outline];
+    chevron.contentMode = UIViewContentModeScaleAspectFit;
+    chevron.tag = 23;
+    [folderCard addSubview:chevron];
+}
+
+- (void)buildNewPlaylistFAB
+{
+    self.newPlaylistFAB = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.newPlaylistFAB.backgroundColor = [OTTheme primary];
+    self.newPlaylistFAB.layer.cornerRadius = 26.0;
+    self.newPlaylistFAB.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.newPlaylistFAB.layer.shadowOpacity = 0.35;
+    self.newPlaylistFAB.layer.shadowRadius = 10.0;
+    self.newPlaylistFAB.layer.shadowOffset = CGSizeMake(0, 5);
+    [self.newPlaylistFAB setImage:[OTTheme icon:OTIconPlus size:20] forState:UIControlStateNormal];
+    [self.newPlaylistFAB setTitle:@"Nueva lista" forState:UIControlStateNormal];
+    self.newPlaylistFAB.tintColor = [OTTheme onPrimary];
+    [self.newPlaylistFAB setTitleColor:[OTTheme onPrimary] forState:UIControlStateNormal];
+    self.newPlaylistFAB.titleLabel.font = [OTTheme titleSmall];
+    self.newPlaylistFAB.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+    self.newPlaylistFAB.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, -6);
+    self.newPlaylistFAB.hidden = YES;
+    [self.newPlaylistFAB addTarget:self action:@selector(createPlaylist) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.newPlaylistFAB];
+}
 
 - (void)buildHeader
 {
@@ -192,7 +318,30 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
     layout.itemSize = CGSizeMake(itemWidth, itemHeight);
     [layout invalidateLayout];
 
-    if (fabs(height - self.headerHeight) > 0.5) {
+    if (self.tab == OTLibraryTabPlaylists) {
+        UIView *searchBackground = [self.playlistHeaderContainer viewWithTag:10];
+        searchBackground.frame = CGRectMake(16.0, 10.0, width - 32.0, 46.0);
+        self.playlistSearchField.frame = CGRectMake(48.0, 0, width - 32.0 - 48.0 - 42.0, 46.0);
+        UIView *folderCard = [self.playlistHeaderContainer viewWithTag:20];
+        folderCard.frame = CGRectMake(16.0, 68.0, width - 32.0, 88.0);
+        UIView *folderTitle = [folderCard viewWithTag:21];
+        UIView *folderSubtitle = [folderCard viewWithTag:22];
+        UIView *chevron = [folderCard viewWithTag:23];
+        folderTitle.frame = CGRectMake(78.0, 18.0, width - 32.0 - 78.0 - 52.0, 24.0);
+        folderSubtitle.frame = CGRectMake(78.0, 43.0, width - 32.0 - 78.0 - 52.0, 34.0);
+        chevron.frame = CGRectMake(width - 32.0 - 36.0, 34.0, 20.0, 20.0);
+        height = 168.0;
+        if (self.tableView.tableHeaderView != self.playlistHeaderContainer || fabs(height - self.headerHeight) > 0.5) {
+            self.headerHeight = height;
+            CGRect frame = self.playlistHeaderContainer.frame;
+            frame.size.width = width;
+            frame.size.height = height;
+            self.playlistHeaderContainer.frame = frame;
+            self.tableView.tableHeaderView = self.playlistHeaderContainer;
+        }
+        return;
+    }
+    if (self.tableView.tableHeaderView != self.headerContainer || fabs(height - self.headerHeight) > 0.5) {
         self.headerHeight = height;
         CGRect frame = self.headerContainer.frame;
         frame.size.width = width;
@@ -224,7 +373,26 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
     if (tab == self.tab) {
         return;
     }
+    [self.view endEditing:YES];
     self.tab = tab;
+    self.headerHeight = -1.0;
+    [self reloadContent];
+    [self.view setNeedsLayout];
+}
+
+- (void)updateBottomInset
+{
+    [super updateBottomInset];
+    if (self.isViewLoaded && self.tab == OTLibraryTabPlaylists) {
+        UIEdgeInsets inset = UIEdgeInsetsMake(0, 0, OTBottomInset() + 74.0, 0);
+        self.tableView.contentInset = inset;
+        self.tableView.scrollIndicatorInsets = inset;
+    }
+}
+
+- (void)playlistSearchChanged:(UITextField *)textField
+{
+    self.playlistSearchQuery = textField.text;
     [self reloadContent];
 }
 
@@ -287,16 +455,40 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
         }
         case OTLibraryTabPlaylists: {
             NSArray<OTPlaylist *> *playlists = [store playlists];
+            NSString *query = [self.playlistSearchQuery stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             NSMutableArray<OTItem *> *items = [NSMutableArray array];
             for (OTPlaylist *playlist in playlists) {
+                if (query.length > 0) {
+                    NSMutableString *haystack = [NSMutableString stringWithString:playlist.name ?: @""];
+                    for (OTItem *track in playlist.items) {
+                        if (track.title) [haystack appendFormat:@" %@", track.title];
+                        if (track.artistsText) [haystack appendFormat:@" %@", track.artistsText];
+                        if (track.albumText) [haystack appendFormat:@" %@", track.albumText];
+                    }
+                    if ([haystack rangeOfString:query options:NSCaseInsensitiveSearch].location == NSNotFound) {
+                        continue;
+                    }
+                }
                 OTItem *item = [[OTItem alloc] init];
                 item.itemId = playlist.playlistId;
                 item.browseId = playlist.playlistId;
                 item.playlistId = playlist.playlistId;
                 item.title = playlist.name;
-                item.subtitle = [NSString stringWithFormat:@"%lu %@",
-                                 (unsigned long)playlist.items.count,
-                                 playlist.items.count == 1 ? @"canción" : @"canciones"];
+                NSUInteger downloadedCount = 0;
+                for (OTItem *track in playlist.items) {
+                    if ([store isDownloaded:track]) {
+                        downloadedCount++;
+                    }
+                }
+                NSString *countText = [NSString stringWithFormat:@"%lu %@",
+                                       (unsigned long)playlist.items.count,
+                                       playlist.items.count == 1 ? @"canción" : @"canciones"];
+                if (playlist.autoDownload && playlist.items.count > 0 && downloadedCount > 0) {
+                    countText = [NSString stringWithFormat:@"%@ · %lu %@", countText,
+                                 (unsigned long)downloadedCount,
+                                 downloadedCount == 1 ? @"descargada" : @"descargadas"];
+                }
+                item.subtitle = countText;
                 item.type = OTItemTypePlaylist;
                 NSMutableArray *urls = [NSMutableArray array];
                 for (OTItem *track in playlist.items) {
@@ -314,12 +506,19 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
                 [items addObject:item];
             }
             if (items.count > 0) {
-                [sections addObject:[OTSection sectionWithTitle:@"Tus listas"
+                NSString *sectionTitle = query.length > 0
+                    ? [NSString stringWithFormat:@"Tus listas · %lu", (unsigned long)items.count]
+                    : @"Tus listas";
+                [sections addObject:[OTSection sectionWithTitle:sectionTitle
                                                           items:items
                                                           style:OTSectionStyleList]];
+            } else if (playlists.count > 0 && query.length > 0) {
+                emptyTitle = @"Sin resultados";
+                emptySubtitle = @"Ninguna lista coincide con esa búsqueda.";
+                emptyIcon = OTIconSearch;
             } else {
                 emptyTitle = @"Sin listas de reproducción";
-                emptySubtitle = @"Crea tu primera lista con el botón +.";
+                emptySubtitle = @"Crea una lista desde una carpeta del iPad o con el botón Nueva lista.";
                 emptyIcon = OTIconPlaylist;
             }
             break;
@@ -393,8 +592,40 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
             OTItemCell *itemCell = (OTItemCell *)cell;
             itemCell.subtitleLabel.text = item.playsText;
         }
+        if (self.tab == OTLibraryTabPlaylists && [cell isKindOfClass:[OTItemCell class]]) {
+            OTItemCell *itemCell = (OTItemCell *)cell;
+            itemCell.moreButton.hidden = YES;
+            itemCell.moreHandler = nil;
+        }
     }
     return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    if (self.tab != OTLibraryTabPlaylists) {
+        [super tableView:tableView didSelectRowAtIndexPath:indexPath];
+        return;
+    }
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section >= (NSInteger)self.sections.count) {
+        return;
+    }
+    OTSection *section = self.sections[indexPath.section];
+    if (indexPath.row >= (NSInteger)section.items.count) {
+        return;
+    }
+    OTItem *item = section.items[indexPath.row];
+    NSString *playlistId = item.playlistId.length > 0 ? item.playlistId : item.itemId;
+    OTPlaylist *playlist = [[OTStore sharedStore] playlistWithId:playlistId];
+    if (!playlist) {
+        [OTTheme showToast:@"La lista ya no existe" inView:self.view];
+        [self reloadContent];
+        return;
+    }
+    OTPlaylistDetailViewController *detail = [[OTPlaylistDetailViewController alloc] init];
+    detail.playlistId = playlistId;
+    [self.navigationController pushViewController:detail animated:YES];
 }
 
 #pragma mark - Tarjetas rapidas
@@ -493,23 +724,85 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
 
 - (void)createPlaylist
 {
+    OTNewPlaylistViewController *controller = [[OTNewPlaylistViewController alloc] init];
+    [self.navigationController pushViewController:controller animated:YES];
+}
+
+- (void)createPlaylistFromFolder
+{
+    OTDiskBrowserViewController *browser = [[OTDiskBrowserViewController alloc] init];
+    browser.picksFolderForNewPlaylist = YES;
     __weak typeof(self) weakSelf = self;
-    OTDialogViewController *dialog =
-        [OTDialogViewController promptWithTitle:@"Nueva lista"
-                                        message:@"Ponle un nombre"
-                                    placeholder:@"Mi lista"
-                                          value:nil
-                                   confirmTitle:@"Crear"
-                                     completion:^(NSString *text) {
-        NSString *name = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (name.length == 0) {
-            name = @"Mi lista";
+    browser.onFolderChosen = ^(NSString *directory) {
+        [weakSelf buildPlaylistFromDirectory:directory];
+    };
+    [self.navigationController pushViewController:browser animated:YES];
+}
+
+- (void)buildPlaylistFromDirectory:(NSString *)directory
+{
+    if (directory.length == 0) {
+        return;
+    }
+    NSString *name = [[directory lastPathComponent] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (name.length == 0) {
+        name = @"Lista local";
+    }
+    OTStore *store = [OTStore sharedStore];
+    OTPlaylist *playlist = [store createPlaylistNamed:name];
+    playlist.autoDownload = NO;
+    [store savePlaylist:playlist];
+    NSString *playlistId = playlist.playlistId;
+    [OTTheme showToast:@"Creando lista desde la carpeta…" inView:self.view];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSArray<NSString *> *files = [OTLocalMedia audioFilesInDirectory:directory recursive:YES limit:2000];
+        if (files.count == 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf finishFolderPlaylistWithId:playlistId added:0 directory:directory];
+            });
+            return;
         }
-        [[OTStore sharedStore] createPlaylistNamed:name];
-        [weakSelf reloadContent];
-        [OTTheme showToast:@"Lista creada" inView:weakSelf.view];
-    }];
-    [dialog presentFrom:self];
+        [OTLocalMedia loadItemsForPaths:files completion:^(NSArray<OTItem *> *items) {
+            NSInteger added = [[OTStore sharedStore] addItems:items toPlaylistWithId:playlistId];
+            [weakSelf finishFolderPlaylistWithId:playlistId added:added directory:directory];
+        }];
+    });
+}
+
+- (void)finishFolderPlaylistWithId:(NSString *)playlistId added:(NSInteger)added directory:(NSString *)directory
+{
+    UINavigationController *nav = self.navigationController;
+    if (added <= 0) {
+        [[OTStore sharedStore] deletePlaylistWithId:playlistId];
+        [nav popViewControllerAnimated:YES];
+        [OTTheme showToast:@"No se encontraron archivos de audio en esa carpeta" inView:self.view];
+        return;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+    OTPlaylistDetailViewController *detail = [[OTPlaylistDetailViewController alloc] init];
+    detail.playlistId = playlistId;
+    NSMutableArray *stack = [NSMutableArray array];
+    for (UIViewController *controller in nav.viewControllers) {
+        [stack addObject:controller];
+        if (controller == self) {
+            break;
+        }
+    }
+    if (stack.lastObject != self) {
+        [stack addObject:self];
+    }
+    [stack addObject:detail];
+    [nav setViewControllers:stack animated:YES];
+    NSString *message = added == 1
+        ? @"Lista creada con 1 canción de la carpeta"
+        : [NSString stringWithFormat:@"Lista creada con %ld canciones de la carpeta", (long)added];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (detail.isViewLoaded) {
+            [OTTheme showToast:message inView:detail.view];
+        }
+    });
 }
 
 - (void)openHistory

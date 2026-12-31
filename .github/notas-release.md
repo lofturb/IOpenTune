@@ -19,6 +19,14 @@ pero funciona en cualquier dispositivo armv7 con iOS 9.0 o superior.
 - **Géneros y ánimos** con tarjetas y contenido completo.
 - **Biblioteca** con favoritos, descargas, listas locales, historial y
   estadísticas de reproducción.
+- **Listas locales** con nombre, descarga automática, creación desde una
+  carpeta del iPad o añadiendo archivos individuales, explorador del disco con
+  búsqueda, búsqueda y filtros dentro de la lista, reproducción aleatoria y
+  cola completa.
+- **Añadir música de OpenTune** a una lista: las canciones seleccionadas se
+  añaden y se descargan para escucharlas sin conexión.
+- **Reproducción y descargas** usan el mismo User-Agent del cliente que emitió
+  la URL (VISIONOS 1.02 con visitante nuevo), evitando el bloqueo anti-bot.
 - **Reproductor** con portada, cola, aleatorio, repetición, temporizador,
   velocidad y controles remotos/audio en segundo plano.
 - **Letras** sincronizadas (LRCLIB y YouTube Music).

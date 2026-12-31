@@ -9,6 +9,9 @@
 typedef void (^OTDownloadProgress)(double progress);
 typedef void (^OTDownloadCompletion)(BOOL success, NSError *error, NSString *path);
 
+// userInfo: itemId, progress (en curso) o success/path/error (al terminar).
+extern NSString *const OTDownloadsDidChangeNotification;
+
 @interface OTDownloads : NSObject
 
 + (instancetype)sharedDownloads;

@@ -21,6 +21,7 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
     self = [super init];
     if (self) {
         _items = [NSMutableArray array];
+        _autoDownload = YES;
     }
     return self;
 }
@@ -35,6 +36,7 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
         @"playlistId": self.playlistId ?: @"",
         @"name": self.name ?: @"",
         @"createdAt": @(self.createdAt),
+        @"autoDownload": @(self.autoDownload),
         @"items": items
     };
 }
@@ -48,6 +50,7 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
     playlist.playlistId = OTSafeString(dictionary[@"playlistId"]);
     playlist.name = OTSafeString(dictionary[@"name"]);
     playlist.createdAt = [dictionary[@"createdAt"] doubleValue];
+    playlist.autoDownload = dictionary[@"autoDownload"] ? [dictionary[@"autoDownload"] boolValue] : YES;
     for (NSDictionary *itemDict in OTSafeArray(dictionary[@"items"])) {
         OTItem *item = [OTItem itemFromDictionary:itemDict];
         if (item) {
@@ -261,6 +264,26 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
     return nil;
 }
 
+- (void)savePlaylist:(OTPlaylist *)playlist
+{
+    if (playlist.playlistId.length == 0) {
+        return;
+    }
+    NSMutableArray *all = [[self playlists] mutableCopy];
+    BOOL replaced = NO;
+    for (NSInteger i = 0; i < (NSInteger)all.count; i++) {
+        if ([((OTPlaylist *)all[i]).playlistId isEqualToString:playlist.playlistId]) {
+            all[i] = playlist;
+            replaced = YES;
+            break;
+        }
+    }
+    if (!replaced) {
+        [all insertObject:playlist atIndex:0];
+    }
+    [self savePlaylists:all];
+}
+
 - (void)renamePlaylistWithId:(NSString *)playlistId name:(NSString *)name
 {
     NSMutableArray *all = [[self playlists] mutableCopy];
@@ -301,6 +324,43 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
         }
     }
     return NO;
+}
+
+- (NSInteger)addItems:(NSArray<OTItem *> *)items toPlaylistWithId:(NSString *)playlistId
+{
+    if (items.count == 0 || playlistId.length == 0) {
+        return 0;
+    }
+    NSMutableArray *all = [[self playlists] mutableCopy];
+    NSInteger added = 0;
+    for (OTPlaylist *playlist in all) {
+        if (![playlist.playlistId isEqualToString:playlistId]) {
+            continue;
+        }
+        NSMutableSet *existing = [NSMutableSet set];
+        for (OTItem *entry in playlist.items) {
+            if (entry.itemId.length > 0) {
+                [existing addObject:entry.itemId];
+            }
+        }
+        for (OTItem *item in items) {
+            if (item == nil) {
+                continue;
+            }
+            NSString *key = item.itemId.length > 0 ? item.itemId : item.localPath;
+            if (key.length == 0 || [existing containsObject:key]) {
+                continue;
+            }
+            [existing addObject:key];
+            [playlist.items addObject:item];
+            added++;
+        }
+        break;
+    }
+    if (added > 0) {
+        [self savePlaylists:all];
+    }
+    return added;
 }
 
 - (void)removeItem:(OTItem *)item fromPlaylistWithId:(NSString *)playlistId
@@ -353,6 +413,9 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
 
 - (NSString *)localPathForItem:(OTItem *)item
 {
+    if (item.localPath.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+        return item.localPath;
+    }
     NSDictionary *entry = [self downloadEntryForItem:item];
     NSString *file = OTSafeString(entry[@"file"]);
     if (file.length == 0) {

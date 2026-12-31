@@ -498,14 +498,27 @@
     __weak typeof(self) weakSelf = self;
     NSMutableArray<OTSheetAction *> *actions = [NSMutableArray array];
     for (OTPlaylist *playlist in [[OTStore sharedStore] playlists]) {
+        NSString *detail = [NSString stringWithFormat:@"%lu canciones%@",
+                            (unsigned long)playlist.items.count,
+                            playlist.autoDownload ? @" · descarga automática" : @""];
         [actions addObject:[OTSheetAction actionWithTitle:playlist.name
-                                                    subtitle:[NSString stringWithFormat:@"%lu canciones",
-                                                              (unsigned long)playlist.items.count]
+                                                    subtitle:detail
                                                         icon:OTIconPlaylist
                                                      handler:^{
+            OTPlaylist *target = [[OTStore sharedStore] playlistWithId:playlist.playlistId];
             BOOL added = [[OTStore sharedStore] addItem:item toPlaylistWithId:playlist.playlistId];
-            [OTTheme showToast:(added ? @"Añadido a la lista" : @"Ya estaba en la lista") inView:weakSelf.view];
             [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+            if (!added) {
+                [OTTheme showToast:@"Ya estaba en la lista" inView:weakSelf.view];
+                return;
+            }
+            if (target.autoDownload && item.isPlayable &&
+                ![[OTStore sharedStore] isDownloaded:item] &&
+                ![[OTDownloads sharedDownloads] isDownloadingItem:item]) {
+                [weakSelf downloadItem:item];
+            } else {
+                [OTTheme showToast:@"Añadido a la lista" inView:weakSelf.view];
+            }
         }]];
     }
     [actions addObject:[OTSheetAction actionWithTitle:@"Nueva lista…"
@@ -537,10 +550,18 @@
         if (name.length == 0) {
             name = @"Mi lista";
         }
-        OTPlaylist *playlist = [[OTStore sharedStore] createPlaylistNamed:name];
-        [[OTStore sharedStore] addItem:item toPlaylistWithId:playlist.playlistId];
-        [OTTheme showToast:@"Lista creada" inView:weakSelf.view];
+        OTStore *store = [OTStore sharedStore];
+        OTPlaylist *playlist = [store createPlaylistNamed:name];
+        playlist.autoDownload = YES;
+        [store savePlaylist:playlist];
+        BOOL added = [store addItem:item toPlaylistWithId:playlist.playlistId];
         [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+        if (added && item.isPlayable &&
+            ![[OTDownloads sharedDownloads] isDownloadingItem:item]) {
+            [weakSelf downloadItem:item];
+        } else {
+            [OTTheme showToast:@"Lista creada" inView:weakSelf.view];
+        }
     }];
     [dialog presentFrom:self];
 }
