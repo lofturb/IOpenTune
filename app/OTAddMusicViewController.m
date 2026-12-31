@@ -155,7 +155,6 @@
 
 @interface OTAddMusicViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 
-@property (nonatomic, copy) NSString *playlistId;
 @property (nonatomic, strong) UIView *topBar;
 @property (nonatomic, strong) UIButton *backButton;
 @property (nonatomic, strong) UILabel *topTitleLabel;

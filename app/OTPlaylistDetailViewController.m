@@ -409,7 +409,6 @@
 #pragma mark - Controlador
 
 @interface OTPlaylistDetailViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
-@property (nonatomic, copy) NSString *playlistId;
 @property (nonatomic, strong) OTPlaylist *playlist;
 @property (nonatomic, strong) OTPlaylistHeaderView *headerView;
 
