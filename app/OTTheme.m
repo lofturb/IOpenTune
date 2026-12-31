@@ -965,6 +965,25 @@ static void OTDrawLine(CGContextRef ctx, CGFloat x1, CGFloat y1, CGFloat x2, CGF
             CGContextStrokePath(ctx);
             break;
         }
+        case OTIconEdit: {
+            UIBezierPath *pencil = [UIBezierPath bezierPath];
+            [pencil moveToPoint:CGPointMake(4.0, 20.0)];
+            [pencil addLineToPoint:CGPointMake(4.8, 16.2)];
+            [pencil addLineToPoint:CGPointMake(15.8, 5.2)];
+            [pencil addLineToPoint:CGPointMake(18.8, 8.2)];
+            [pencil addLineToPoint:CGPointMake(7.8, 19.2)];
+            [pencil closePath];
+            [pencil stroke];
+            [pencil removeAllPoints];
+            [pencil moveToPoint:CGPointMake(14.2, 6.8)];
+            [pencil addLineToPoint:CGPointMake(17.2, 9.8)];
+            [pencil stroke];
+            [pencil removeAllPoints];
+            [pencil moveToPoint:CGPointMake(4.8, 16.2)];
+            [pencil addLineToPoint:CGPointMake(7.8, 19.2)];
+            [pencil stroke];
+            break;
+        }
         case OTIconFolder: {
             UIBezierPath *folder = [UIBezierPath bezierPath];
             [folder moveToPoint:CGPointMake(3.2, 7.4)];

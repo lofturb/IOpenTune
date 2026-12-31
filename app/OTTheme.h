@@ -72,7 +72,8 @@ typedef NS_ENUM(NSInteger, OTIcon) {
     OTIconChevronUp,
     OTIconNotificationsOff,
     OTIconAccountCircle,
-    OTIconFolder
+    OTIconFolder,
+    OTIconEdit
 };
 
 // Colores del esquema M3 oscuro generado a partir de la semilla #ED5564.
