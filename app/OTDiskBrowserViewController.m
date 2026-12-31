@@ -433,24 +433,27 @@
     CGFloat tableY = chipsY + 48.0;
     self.tableView.frame = CGRectMake(0, tableY, width, height - tableY);
     self.spinner.center = CGPointMake(width / 2.0, height / 2.0 - 40.0);
+    self.emptyLabel.frame = CGRectMake(32.0, tableY + 80.0, width - 64.0, 90.0);
+
+    CGFloat barWidth = width - 32.0;
+    CGFloat barHeight = 104.0;
+    CGFloat barY = height - OTBottomInset() - barHeight;
+    CGFloat buttonY = 44.0;
     if (self.picksFolderForNewPlaylist) {
+        barHeight = 104.0;
+        self.actionBar.frame = CGRectMake(16.0, height - OTBottomInset() - barHeight, barWidth, barHeight);
         self.selectionLabel.frame = CGRectMake(18.0, 8.0, barWidth - 36.0, 26.0);
         self.clearButton.hidden = YES;
         self.selectedButton.hidden = YES;
         self.folderButton.frame = CGRectMake(12.0, buttonY, barWidth - 24.0, 48.0);
+    } else {
+        self.actionBar.frame = CGRectMake(16.0, barY, barWidth, barHeight);
+        self.selectionLabel.frame = CGRectMake(18.0, 8.0, barWidth - 140.0, 26.0);
+        self.clearButton.frame = CGRectMake(barWidth - 124.0, 5.0, 112.0, 32.0);
+        CGFloat buttonWidth = (barWidth - 36.0) / 2.0;
+        self.folderButton.frame = CGRectMake(12.0, buttonY, buttonWidth, 48.0);
+        self.selectedButton.frame = CGRectMake(24.0 + buttonWidth, buttonY, buttonWidth, 48.0);
     }
-    self.emptyLabel.frame = CGRectMake(32.0, tableY + 80.0, width - 64.0, 90.0);
-
-    CGFloat barHeight = 104.0;
-    CGFloat barY = height - OTBottomInset() - barHeight;
-    self.actionBar.frame = CGRectMake(16.0, barY, width - 32.0, barHeight);
-    CGFloat barWidth = self.actionBar.bounds.size.width;
-    self.selectionLabel.frame = CGRectMake(18.0, 8.0, barWidth - 140.0, 26.0);
-    self.clearButton.frame = CGRectMake(barWidth - 124.0, 5.0, 112.0, 32.0);
-    CGFloat buttonY = 44.0;
-    CGFloat buttonWidth = (barWidth - 36.0) / 2.0;
-    self.folderButton.frame = CGRectMake(12.0, buttonY, buttonWidth, 48.0);
-    self.selectedButton.frame = CGRectMake(24.0 + buttonWidth, buttonY, buttonWidth, 48.0);
 
     [self updateBottomInset];
 }
@@ -643,8 +646,7 @@
             [strongSelf.spinner stopAnimating];
             [strongSelf.tableView reloadData];
             if (sorted.count == 0) {
-                strongSelf.emptyLabel.text = error ? @"No se puede acceder a esta carpeta.
-Comprueba los permisos del iPad." : @"No hay carpetas ni archivos de música aquí.";
+                strongSelf.emptyLabel.text = error ? @"No se puede acceder a esta carpeta.\nComprueba los permisos del iPad." : @"No hay carpetas ni archivos de música aquí.";
                 strongSelf.emptyLabel.hidden = NO;
             }
             [strongSelf updateActionBar];
