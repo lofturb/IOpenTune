@@ -43,7 +43,7 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
 @property (nonatomic, strong) UIView *playlistHeaderContainer;
 @property (nonatomic, strong) UITextField *playlistSearchField;
 @property (nonatomic, copy) NSString *playlistSearchQuery;
-@property (nonatomic, strong) UIButton *newPlaylistFAB;
+@property (nonatomic, strong) UIButton *createPlaylistFAB;
 
 @end
 
@@ -129,10 +129,10 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
     if (self.tab == OTLibraryTabPlaylists) {
         self.emptyView.hidden = (self.sections.count > 0);
     }
-    self.newPlaylistFAB.hidden = (self.tab != OTLibraryTabPlaylists);
-    if (!self.newPlaylistFAB.hidden) {
+    self.createPlaylistFAB.hidden = (self.tab != OTLibraryTabPlaylists);
+    if (!self.createPlaylistFAB.hidden) {
         CGFloat fabWidth = 176.0;
-        self.newPlaylistFAB.frame = CGRectMake(width - 20.0 - fabWidth,
+        self.createPlaylistFAB.frame = CGRectMake(width - 20.0 - fabWidth,
                                                self.view.bounds.size.height - OTBottomInset() - 52.0 - 10.0,
                                                fabWidth, 52.0);
     }
@@ -226,23 +226,23 @@ typedef NS_ENUM(NSInteger, OTLibraryTab) {
 
 - (void)buildNewPlaylistFAB
 {
-    self.newPlaylistFAB = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.newPlaylistFAB.backgroundColor = [OTTheme primary];
-    self.newPlaylistFAB.layer.cornerRadius = 26.0;
-    self.newPlaylistFAB.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.newPlaylistFAB.layer.shadowOpacity = 0.35;
-    self.newPlaylistFAB.layer.shadowRadius = 10.0;
-    self.newPlaylistFAB.layer.shadowOffset = CGSizeMake(0, 5);
-    [self.newPlaylistFAB setImage:[OTTheme icon:OTIconPlus size:20] forState:UIControlStateNormal];
-    [self.newPlaylistFAB setTitle:@"Nueva lista" forState:UIControlStateNormal];
-    self.newPlaylistFAB.tintColor = [OTTheme onPrimary];
-    [self.newPlaylistFAB setTitleColor:[OTTheme onPrimary] forState:UIControlStateNormal];
-    self.newPlaylistFAB.titleLabel.font = [OTTheme titleSmall];
-    self.newPlaylistFAB.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
-    self.newPlaylistFAB.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, -6);
-    self.newPlaylistFAB.hidden = YES;
-    [self.newPlaylistFAB addTarget:self action:@selector(createPlaylist) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:self.newPlaylistFAB];
+    self.createPlaylistFAB = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.createPlaylistFAB.backgroundColor = [OTTheme primary];
+    self.createPlaylistFAB.layer.cornerRadius = 26.0;
+    self.createPlaylistFAB.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.createPlaylistFAB.layer.shadowOpacity = 0.35;
+    self.createPlaylistFAB.layer.shadowRadius = 10.0;
+    self.createPlaylistFAB.layer.shadowOffset = CGSizeMake(0, 5);
+    [self.createPlaylistFAB setImage:[OTTheme icon:OTIconPlus size:20] forState:UIControlStateNormal];
+    [self.createPlaylistFAB setTitle:@"Nueva lista" forState:UIControlStateNormal];
+    self.createPlaylistFAB.tintColor = [OTTheme onPrimary];
+    [self.createPlaylistFAB setTitleColor:[OTTheme onPrimary] forState:UIControlStateNormal];
+    self.createPlaylistFAB.titleLabel.font = [OTTheme titleSmall];
+    self.createPlaylistFAB.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+    self.createPlaylistFAB.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, -6);
+    self.createPlaylistFAB.hidden = YES;
+    [self.createPlaylistFAB addTarget:self action:@selector(createPlaylist) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.createPlaylistFAB];
 }
 
 - (void)buildHeader
