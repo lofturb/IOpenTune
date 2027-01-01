@@ -31,22 +31,23 @@ El `.ipa` se publica en **Releases** y en **Artefactos**.
 `build-…` contiene el IPA verificado: `armv7`, mínimo iOS 9.0, firmado con
 `ldid` (listo para AppSync Unified).
 
-La versión **1.4.0** añade:
-- **Añadir a lista desde el reproductor**: el menú de tres puntos permite
-  guardar la canción actual en una lista existente o en una nueva.
-- **Selección múltiple en listas**: mantén pulsada una canción para entrar en
-  modo selección y aplicar acciones en lote (añadir a la cola o a otra lista,
-  descargar, eliminar descargas, quitar de la lista o buscar portadas locales).
-- **Descargas más rápidas**: descargador con segmentos y conexiones en paralelo
-  (hasta 8 para archivos grandes, 4 para medianos y 1 para pequeños o servidores
-  sin soporte de rangos), con reintentos por segmento.
-- **Reproducción fiel a la lista original**: la búsqueda y los filtros de una
-  lista solo cambian las filas visibles; al reproducir y avanzar se respeta el
-  orden completo de la lista original.
-- **Portadas locales corregidas**: la búsqueda manual de portada conserva viva
-  la consulta hasta recibir la respuesta y actualiza las miniaturas de la lista
-  y su cabecera.
-- Las canciones locales ya no muestran un icono de descarga inútil.
+La versión **1.5.0** añade:
+- **Feed personal**: nueva pestaña **Feed** para elegir manualmente una lista
+  de reproducción y generar recomendaciones de canciones del mismo estilo,
+  género o artistas relacionados (radio de YouTube Music y búsquedas por
+  artistas de la lista). La fuente elegida se recuerda y se puede cambiar o
+  actualizar desde la propia pestaña.
+- **Progreso al buscar portadas**: al buscar portadas locales aparece un
+  pequeño círculo con el porcentaje completado y, al terminar, un aviso con el
+  resultado. Las canciones que ya tienen portada (incluidas las recuperadas de
+  caché) se omiten.
+- **Menú de selección más intuitivo**: en el modo de selección múltiple de una
+  lista, el botón muestra tres puntos en lugar del texto «Acciones».
+
+La versión **1.4.0** añadió la selección múltiple en listas, las descargas en
+paralelo, la reproducción fiel a la lista original, la corrección de portadas
+locales y la acción para añadir la canción actual a una lista desde el
+reproductor.
 
 La versión **1.3.0** añadió la búsqueda en la cola de reproducción, las
 portadas manuales para canciones locales y una sesión anti-bot más robusta.
