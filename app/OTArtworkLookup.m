@@ -6,6 +6,7 @@
 #import "OTArtworkLookup.h"
 #import "OTLocalMedia.h"
 #import "OTStore.h"
+#import "OTInnertube.h"
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
 
@@ -155,15 +156,21 @@ static NSString *OTEncodedQueryComponent(NSString *string)
     return [string stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
 }
 
+typedef void (^OTArtworkLookupCompletion)(NSString *, NSString *, NSString *, NSError *);
+
 @interface OTArtworkLookup ()
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *artist;
+@property (nonatomic, copy) NSString *album;
 @property (nonatomic, assign) double duration;
 @property (nonatomic, copy) NSString *localPath;
 @property (nonatomic, copy) NSString *countryCode;
 @property (nonatomic, strong) NSError *lastError;
 @property (nonatomic, assign) BOOL didTryFallbackCountry;
+@property (nonatomic, copy) NSString *originalArtist;
+@property (nonatomic, copy) void (^finalCompletion)(NSString *, NSString *, NSString *, NSError *);
+@property (nonatomic, assign) BOOL finished;
 @end
 
 @implementation OTArtworkLookup
@@ -194,6 +201,7 @@ static NSString *OTEncodedQueryComponent(NSString *string)
         NSString *stem = [[item.localPath lastPathComponent] stringByDeletingPathExtension];
         NSString *title = OTTrimString(item.title);
         NSString *artist = OTTrimString(item.artistsText);
+        NSString *album = OTTrimString(item.albumText);
         if ([artist caseInsensitiveCompare:@"Archivo local"] == NSOrderedSame) {
             artist = @"";
         }
@@ -220,6 +228,8 @@ static NSString *OTEncodedQueryComponent(NSString *string)
                 } else if (([key isEqualToString:AVMetadataCommonKeyArtist] ||
                             [key isEqualToString:AVMetadataCommonKeyCreator]) && artist.length == 0) {
                     artist = text;
+                } else if ([key isEqualToString:AVMetadataCommonKeyAlbumName] && album.length == 0) {
+                    album = text;
                 }
             }
         }
@@ -275,6 +285,7 @@ static NSString *OTEncodedQueryComponent(NSString *string)
 
         lookup.title = OTTrimString(title);
         lookup.artist = OTTrimString(artist);
+        lookup.album = OTTrimString(album);
         if (lookup.title.length == 0 && lookup.artist.length > 0) {
             lookup.title = lookup.artist;
             lookup.artist = @"";
@@ -315,108 +326,227 @@ static NSString *OTEncodedQueryComponent(NSString *string)
 
 - (void)beginLookupWithCompletion:(void (^)(NSString *, NSString *, NSString *, NSError *))completion
 {
+    self.finalCompletion = completion;
+    self.originalArtist = self.artist;
+    self.finished = NO;
     if (self.title.length == 0) {
-        if (completion) {
-            completion(nil, nil, nil, [NSError errorWithDomain:@"OTArtworkLookup" code:-2
-                                                      userInfo:@{NSLocalizedDescriptionKey: @"Sin título reconocible"}]);
-        }
+        [self finishLookupWithError:[NSError errorWithDomain:@"OTArtworkLookup" code:-2
+                                                  userInfo:@{NSLocalizedDescriptionKey: @"Sin título reconocible"}]];
         return;
     }
-    NSString *query = self.artist.length > 0
-        ? [NSString stringWithFormat:@"%@ %@", self.artist, self.title]
-        : self.title;
-    [self searchQuery:query completion:completion];
+    [self searchITunesTrack];
 }
 
-- (void)searchQuery:(NSString *)query completion:(void (^)(NSString *, NSString *, NSString *, NSError *))completion
+- (void)rememberError:(NSError *)error
+{
+    if (error) {
+        self.lastError = error;
+    }
+}
+
+- (void)finishLookupWithError:(NSError *)error
+{
+    if (self.finished) {
+        return;
+    }
+    self.finished = YES;
+    NSError *finalError = error ?: self.lastError ?:
+        [NSError errorWithDomain:@"OTArtworkLookup" code:-4
+                       userInfo:@{NSLocalizedDescriptionKey: @"No se encontró la canción"}];
+    self.lastError = finalError;
+    OTArtworkLookupCompletion done = self.finalCompletion;
+    self.finalCompletion = nil;
+    if (done) {
+        done(nil, nil, nil, finalError);
+    }
+}
+
+- (NSString *)primaryQuery
+{
+    NSString *artist = self.originalArtist.length > 0 ? self.originalArtist : self.artist;
+    if (artist.length > 0) {
+        return [NSString stringWithFormat:@"%@ %@", artist, self.title];
+    }
+    return self.title;
+}
+
+- (double)titleScoreForCandidate:(NSString *)candidateTitle
+{
+    NSString *track = OTTrimString(candidateTitle);
+    if (track.length == 0) {
+        return 0.0;
+    }
+    double score = OTSimilarity(OTCleanTitleString(self.title), OTCleanTitleString(track));
+    score = MAX(score, OTSimilarity(self.title, track));
+    return score;
+}
+
+- (double)scoreForTitle:(NSString *)candidateTitle
+                 artist:(NSString *)candidateArtist
+                  album:(NSString *)candidateAlbum
+               duration:(double)candidateDuration
+{
+    double titleScore = [self titleScoreForCandidate:candidateTitle];
+    if (titleScore < 0.56) {
+        return -1.0;
+    }
+    NSString *needleArtist = self.originalArtist.length > 0 ? self.originalArtist : self.artist;
+    double artistScore = 0.5;
+    if (needleArtist.length > 0) {
+        artistScore = OTSimilarity(needleArtist, candidateArtist ?: @"");
+        if (artistScore < 0.75 && candidateArtist.length > 0) {
+            for (NSString *part in [candidateArtist componentsSeparatedByCharactersInSet:
+                                    [NSCharacterSet characterSetWithCharactersInString:@",&/"]]) {
+                artistScore = MAX(artistScore, OTSimilarity(needleArtist, part));
+            }
+        }
+    }
+    double score = titleScore * 0.68 + artistScore * 0.32;
+    if (self.album.length > 0 && candidateAlbum.length > 0) {
+        double albumScore = OTSimilarity(self.album, candidateAlbum);
+        if (albumScore >= 0.75) {
+            score += 0.08;
+        } else if (albumScore < 0.35) {
+            score -= 0.05;
+        }
+    }
+    if (self.duration > 1.0 && candidateDuration > 1.0) {
+        double diff = fabs(self.duration - candidateDuration);
+        if (diff <= 3.0) {
+            score += 0.12;
+        } else if (diff <= 8.0) {
+            score += 0.05;
+        } else if (diff > 25.0) {
+            score -= 0.15;
+        }
+    }
+    if (titleScore >= 0.58 && score >= 0.64) {
+        return score;
+    }
+    return -1.0;
+}
+
+- (double)scoreForAlbumTitle:(NSString *)candidateAlbum artist:(NSString *)candidateArtist
+{
+    if (self.album.length == 0 || candidateAlbum.length == 0) {
+        return -1.0;
+    }
+    double albumScore = OTSimilarity(self.album, candidateAlbum);
+    if (albumScore < 0.68) {
+        return -1.0;
+    }
+    double artistScore = 0.6;
+    if (self.originalArtist.length > 0) {
+        artistScore = OTSimilarity(self.originalArtist, candidateArtist ?: @"");
+        if (artistScore < 0.75 && candidateArtist.length > 0) {
+            for (NSString *part in [candidateArtist componentsSeparatedByCharactersInSet:
+                                    [NSCharacterSet characterSetWithCharactersInString:@",&/"]]) {
+                artistScore = MAX(artistScore, OTSimilarity(self.originalArtist, part));
+            }
+        }
+        if (artistScore < 0.55) {
+            return -1.0;
+        }
+    }
+    return albumScore * 0.7 + artistScore * 0.3;
+}
+
+- (void)fetchJSONURL:(NSString *)urlString
+          completion:(void (^)(id json, NSError *error))completion
+{
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        completion(nil, [NSError errorWithDomain:@"OTArtworkLookup" code:-3
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Consulta no válida"}]);
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.timeoutInterval = 15.0;
+    request.HTTPMethod = @"GET";
+    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request
+                                                completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error) {
+            completion(nil, error);
+            return;
+        }
+        if (data.length == 0) {
+            completion(nil, [NSError errorWithDomain:@"OTArtworkLookup" code:-4
+                                            userInfo:@{NSLocalizedDescriptionKey: @"Respuesta vacía"}]);
+            return;
+        }
+        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+        if (!json) {
+            completion(nil, [NSError errorWithDomain:@"OTArtworkLookup" code:-4
+                                            userInfo:@{NSLocalizedDescriptionKey: @"Respuesta no válida"}]);
+            return;
+        }
+        completion(json, nil);
+    }];
+    [task resume];
+}
+
+#pragma mark - iTunes
+
+- (void)searchITunesTrack
+{
+    [self requestITunesTrackQuery:[self primaryQuery] titleOnly:NO];
+}
+
+- (void)requestITunesTrackQuery:(NSString *)query titleOnly:(BOOL)titleOnly
 {
     NSString *country = self.countryCode.length > 0 ? self.countryCode : @"ES";
     NSString *urlString = [NSString stringWithFormat:
                            @"https://itunes.apple.com/search?term=%@&entity=song&limit=8&country=%@",
                            OTEncodedQueryComponent(query), OTEncodedQueryComponent(country)];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        completion(nil, nil, nil, [NSError errorWithDomain:@"OTArtworkLookup" code:-3
-                                                  userInfo:@{NSLocalizedDescriptionKey: @"Consulta no válida"}]);
-        return;
-    }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 15.0;
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request
-                                                completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    [self fetchJSONURL:urlString completion:^(id json, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) {
             return;
         }
         NSArray *results = nil;
-        if (data.length > 0) {
-            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-            if ([json isKindOfClass:[NSDictionary class]]) {
-                id raw = ((NSDictionary *)json)[@"results"];
-                if ([raw isKindOfClass:[NSArray class]]) {
-                    results = raw;
-                }
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            id raw = ((NSDictionary *)json)[@"results"];
+            if ([raw isKindOfClass:[NSArray class]]) {
+                results = raw;
             }
         }
-        NSDictionary *best = [strongSelf bestMatchInResults:results
-                                                       score:NULL];
-        if (!best) {
-            if (!strongSelf.didTryFallbackCountry && ![country isEqualToString:@"US"] &&
-                strongSelf.artist.length == 0) {
-                // Algunos catálogos regionales no tienen el tema: prueba US una vez.
-                strongSelf.didTryFallbackCountry = YES;
-                strongSelf.countryCode = @"US";
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [strongSelf searchQuery:query completion:completion];
-                });
+        NSDictionary *best = [strongSelf bestMatchInResults:results];
+        if (best) {
+            NSString *artwork = OTTrimString(best[@"artworkUrl600"]);
+            if (artwork.length == 0) artwork = OTTrimString(best[@"artworkUrl100"]);
+            if (artwork.length == 0) artwork = OTTrimString(best[@"artworkUrl60"]);
+            artwork = [artwork stringByReplacingOccurrencesOfString:@"100x100" withString:@"600x600"];
+            artwork = [artwork stringByReplacingOccurrencesOfString:@"60x60" withString:@"600x600"];
+            if (artwork.length > 0) {
+                [strongSelf deliverArtworkURLString:artwork
+                                       matchedTitle:OTTrimString(best[@"trackName"])
+                                      matchedArtist:OTTrimString(best[@"artistName"])
+                                            failure:^{
+                    [strongSelf searchITunesAlbum];
+                }];
                 return;
             }
-            // Si la primera consulta incluia artista, prueba solo con el titulo.
-            if (strongSelf.artist.length > 0 && [query rangeOfString:strongSelf.title].location != NSNotFound &&
-                ![query isEqualToString:strongSelf.title]) {
-                strongSelf.artist = @"";
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [strongSelf searchQuery:strongSelf.title completion:completion];
-                });
-                return;
-            }
-            NSError *finalError = error ?: [NSError errorWithDomain:@"OTArtworkLookup" code:-4
-                                                           userInfo:@{NSLocalizedDescriptionKey: @"No se encontró la canción"}];
-            completion(nil, nil, nil, finalError);
+        }
+        [strongSelf rememberError:error];
+        if (!strongSelf.didTryFallbackCountry && ![country isEqualToString:@"US"]) {
+            strongSelf.didTryFallbackCountry = YES;
+            strongSelf.countryCode = @"US";
+            [strongSelf requestITunesTrackQuery:query titleOnly:titleOnly];
             return;
         }
-        NSString *artwork = OTTrimString(best[@"artworkUrl600"]);
-        if (artwork.length == 0) {
-            artwork = OTTrimString(best[@"artworkUrl100"]);
-        }
-        if (artwork.length == 0) {
-            artwork = OTTrimString(best[@"artworkUrl60"]);
-        }
-        artwork = [artwork stringByReplacingOccurrencesOfString:@"100x100" withString:@"600x600"];
-        artwork = [artwork stringByReplacingOccurrencesOfString:@"60x60" withString:@"600x600"];
-        NSString *matchedTitle = OTTrimString(best[@"trackName"]);
-        NSString *matchedArtist = OTTrimString(best[@"artistName"]);
-        if (artwork.length == 0) {
-            completion(nil, matchedTitle, matchedArtist,
-                       [NSError errorWithDomain:@"OTArtworkLookup" code:-5
-                                       userInfo:@{NSLocalizedDescriptionKey: @"El resultado no tiene portada"}]);
+        if (!titleOnly && strongSelf.originalArtist.length > 0) {
+            [strongSelf requestITunesTrackQuery:strongSelf.title titleOnly:YES];
             return;
         }
-        [strongSelf downloadArtwork:artwork
-                       matchedTitle:matchedTitle
-                      matchedArtist:matchedArtist
-                         completion:completion];
+        [strongSelf searchITunesAlbum];
     }];
-    [task resume];
 }
 
-- (NSDictionary *)bestMatchInResults:(NSArray *)results score:(double *)outScore
+- (NSDictionary *)bestMatchInResults:(NSArray *)results
 {
     NSDictionary *best = nil;
     double bestScore = -1.0;
-    NSString *needleTitle = OTCleanTitleString(self.title);
-    NSString *needleRawTitle = self.title;
     for (id object in results ?: @[]) {
         if (![object isKindOfClass:[NSDictionary class]]) {
             continue;
@@ -426,81 +556,423 @@ static NSString *OTEncodedQueryComponent(NSString *string)
         if (track.length == 0) {
             continue;
         }
-        NSString *candidateArtist = OTTrimString(item[@"artistName"]);
-        double titleScore = OTSimilarity(needleTitle, OTCleanTitleString(track));
-        titleScore = MAX(titleScore, OTSimilarity(needleRawTitle, track));
-        if (titleScore < 0.56) {
-            continue;
-        }
-        double artistScore = 0.5;
-        if (self.artist.length > 0) {
-            artistScore = OTSimilarity(self.artist, candidateArtist);
-            // Artista dentro de una lista de varios: "A, B & C".
-            if (artistScore < 0.75) {
-                for (NSString *part in [candidateArtist componentsSeparatedByCharactersInSet:
-                                        [NSCharacterSet characterSetWithCharactersInString:@",&/"]]) {
-                    artistScore = MAX(artistScore, OTSimilarity(self.artist, part));
-                }
-            }
-        }
-        double score = titleScore * 0.68 + artistScore * 0.32;
-        double candidateDuration = [item[@"trackTimeMillis"] doubleValue] / 1000.0;
-        if (self.duration > 1.0 && candidateDuration > 1.0) {
-            double diff = fabs(self.duration - candidateDuration);
-            if (diff <= 3.0) {
-                score += 0.12;
-            } else if (diff <= 8.0) {
-                score += 0.05;
-            } else if (diff > 25.0) {
-                score -= 0.15;
-            }
-        }
-        if (titleScore >= 0.58 && score >= 0.64 && score > bestScore) {
+        double score = [self scoreForTitle:track
+                                    artist:OTTrimString(item[@"artistName"])
+                                     album:OTTrimString(item[@"collectionName"])
+                                  duration:[item[@"trackTimeMillis"] doubleValue] / 1000.0];
+        if (score > bestScore) {
             bestScore = score;
             best = item;
         }
     }
-    if (outScore) {
-        *outScore = bestScore;
-    }
     return best;
 }
 
-- (void)downloadArtwork:(NSString *)artworkURLString
-           matchedTitle:(NSString *)matchedTitle
-          matchedArtist:(NSString *)matchedArtist
-             completion:(void (^)(NSString *, NSString *, NSString *, NSError *))completion
+- (void)searchITunesAlbum
 {
-    NSURL *url = [NSURL URLWithString:artworkURLString];
+    if (self.album.length == 0 || self.originalArtist.length == 0) {
+        [self searchDeezerTrack];
+        return;
+    }
+    NSString *country = self.countryCode.length > 0 ? self.countryCode : @"ES";
+    NSString *term = [NSString stringWithFormat:@"%@ %@", self.originalArtist, self.album];
+    NSString *urlString = [NSString stringWithFormat:
+                           @"https://itunes.apple.com/search?term=%@&entity=album&limit=8&country=%@",
+                           OTEncodedQueryComponent(term), OTEncodedQueryComponent(country)];
+    __weak typeof(self) weakSelf = self;
+    [self fetchJSONURL:urlString completion:^(id json, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSArray *results = nil;
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            id raw = ((NSDictionary *)json)[@"results"];
+            if ([raw isKindOfClass:[NSArray class]]) results = raw;
+        }
+        NSDictionary *best = nil;
+        double bestScore = 0.0;
+        for (id object in results ?: @[]) {
+            if (![object isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *item = (NSDictionary *)object;
+            double score = [strongSelf scoreForAlbumTitle:OTTrimString(item[@"collectionName"])
+                                                   artist:OTTrimString(item[@"artistName"])];
+            if (score > bestScore) {
+                bestScore = score;
+                best = item;
+            }
+        }
+        NSString *artwork = nil;
+        if (best) {
+            artwork = OTTrimString(best[@"artworkUrl100"]);
+            if (artwork.length == 0) artwork = OTTrimString(best[@"artworkUrl60"]);
+            artwork = [artwork stringByReplacingOccurrencesOfString:@"100x100" withString:@"600x600"];
+            artwork = [artwork stringByReplacingOccurrencesOfString:@"60x60" withString:@"600x600"];
+        }
+        if (artwork.length > 0) {
+            [strongSelf deliverArtworkURLString:artwork
+                                   matchedTitle:OTTrimString(best[@"collectionName"])
+                                  matchedArtist:OTTrimString(best[@"artistName"])
+                                        failure:^{
+                [strongSelf searchDeezerTrack];
+            }];
+            return;
+        }
+        [strongSelf rememberError:error];
+        [strongSelf searchDeezerTrack];
+    }];
+}
+
+#pragma mark - Deezer
+
+- (void)searchDeezerTrack
+{
+    NSString *urlString = [NSString stringWithFormat:
+                           @"https://api.deezer.com/search?q=%@&limit=15",
+                           OTEncodedQueryComponent([self primaryQuery])];
+    __weak typeof(self) weakSelf = self;
+    [self fetchJSONURL:urlString completion:^(id json, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSArray *data = nil;
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            id raw = ((NSDictionary *)json)[@"data"];
+            if ([raw isKindOfClass:[NSArray class]]) data = raw;
+        }
+        NSDictionary *best = nil;
+        NSString *bestArtwork = nil;
+        double bestScore = -1.0;
+        for (id object in data ?: @[]) {
+            if (![object isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *item = (NSDictionary *)object;
+            NSDictionary *artist = [item[@"artist"] isKindOfClass:[NSDictionary class]] ? item[@"artist"] : nil;
+            NSDictionary *album = [item[@"album"] isKindOfClass:[NSDictionary class]] ? item[@"album"] : nil;
+            NSString *artwork = OTTrimString(album[@"cover_xl"]);
+            if (artwork.length == 0) artwork = OTTrimString(album[@"cover_big"]);
+            if (artwork.length == 0) artwork = OTTrimString(album[@"cover"]);
+            if (artwork.length == 0) continue;
+            double score = [strongSelf scoreForTitle:OTTrimString(item[@"title"])
+                                              artist:OTTrimString(artist[@"name"])
+                                               album:OTTrimString(album[@"title"])
+                                            duration:[item[@"duration"] doubleValue]];
+            if (score > bestScore) {
+                bestScore = score;
+                best = item;
+                bestArtwork = artwork;
+            }
+        }
+        if (best && bestArtwork.length > 0) {
+            NSDictionary *artist = [best[@"artist"] isKindOfClass:[NSDictionary class]] ? best[@"artist"] : nil;
+            [strongSelf deliverArtworkURLString:bestArtwork
+                                   matchedTitle:OTTrimString(best[@"title"])
+                                  matchedArtist:OTTrimString(artist[@"name"])
+                                        failure:^{
+                [strongSelf searchDeezerAlbum];
+            }];
+            return;
+        }
+        [strongSelf rememberError:error];
+        [strongSelf searchDeezerAlbum];
+    }];
+}
+
+- (void)searchDeezerAlbum
+{
+    if (self.album.length == 0 || self.originalArtist.length == 0) {
+        [self searchMusicBrainz];
+        return;
+    }
+    NSString *term = [NSString stringWithFormat:@"%@ %@", self.originalArtist, self.album];
+    NSString *urlString = [NSString stringWithFormat:
+                           @"https://api.deezer.com/search/album?q=%@&limit=10",
+                           OTEncodedQueryComponent(term)];
+    __weak typeof(self) weakSelf = self;
+    [self fetchJSONURL:urlString completion:^(id json, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSArray *data = nil;
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            id raw = ((NSDictionary *)json)[@"data"];
+            if ([raw isKindOfClass:[NSArray class]]) data = raw;
+        }
+        NSDictionary *best = nil;
+        NSString *bestArtwork = nil;
+        double bestScore = -1.0;
+        for (id object in data ?: @[]) {
+            if (![object isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *item = (NSDictionary *)object;
+            NSDictionary *artist = [item[@"artist"] isKindOfClass:[NSDictionary class]] ? item[@"artist"] : nil;
+            NSString *artwork = OTTrimString(item[@"cover_xl"]);
+            if (artwork.length == 0) artwork = OTTrimString(item[@"cover_big"]);
+            if (artwork.length == 0) artwork = OTTrimString(item[@"cover"]);
+            if (artwork.length == 0) continue;
+            double score = [strongSelf scoreForAlbumTitle:OTTrimString(item[@"title"])
+                                                   artist:OTTrimString(artist[@"name"])];
+            if (score > bestScore) {
+                bestScore = score;
+                best = item;
+                bestArtwork = artwork;
+            }
+        }
+        if (best && bestArtwork.length > 0) {
+            NSDictionary *artist = [best[@"artist"] isKindOfClass:[NSDictionary class]] ? best[@"artist"] : nil;
+            [strongSelf deliverArtworkURLString:bestArtwork
+                                   matchedTitle:OTTrimString(best[@"title"])
+                                  matchedArtist:OTTrimString(artist[@"name"])
+                                        failure:^{
+                [strongSelf searchMusicBrainz];
+            }];
+            return;
+        }
+        [strongSelf rememberError:error];
+        [strongSelf searchMusicBrainz];
+    }];
+}
+
+#pragma mark - MusicBrainz / Cover Art Archive
+
+static NSString *OTEscapeLucene(NSString *value)
+{
+    NSString *escaped = [value stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    escaped = [escaped stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+    return escaped ?: @"";
+}
+
+- (NSString *)artistFromMusicBrainzRecording:(NSDictionary *)recording
+{
+    NSArray *credits = recording[@"artist-credit"];
+    if (![credits isKindOfClass:[NSArray class]]) {
+        return @"";
+    }
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (id object in credits) {
+        if (![object isKindOfClass:[NSDictionary class]]) continue;
+        NSDictionary *credit = (NSDictionary *)object;
+        NSString *name = OTTrimString(credit[@"name"]);
+        if (name.length == 0) {
+            NSDictionary *artist = [credit[@"artist"] isKindOfClass:[NSDictionary class]] ? credit[@"artist"] : nil;
+            name = OTTrimString(artist[@"name"]);
+        }
+        if (name.length > 0 && ![names containsObject:name]) {
+            [names addObject:name];
+        }
+    }
+    return [names componentsJoinedByString:@", "];
+}
+
+- (NSString *)releaseIDFromMusicBrainzRecording:(NSDictionary *)recording
+{
+    NSArray *releases = recording[@"releases"];
+    if (![releases isKindOfClass:[NSArray class]]) {
+        return @"";
+    }
+    NSString *fallback = @"";
+    double bestScore = -1.0;
+    for (id object in releases) {
+        if (![object isKindOfClass:[NSDictionary class]]) continue;
+        NSDictionary *release = (NSDictionary *)object;
+        NSString *releaseID = OTTrimString(release[@"id"]);
+        if (releaseID.length == 0) continue;
+        if (fallback.length == 0) fallback = releaseID;
+        if (self.album.length > 0) {
+            double score = OTSimilarity(self.album, OTTrimString(release[@"title"]));
+            if (score > bestScore) {
+                bestScore = score;
+                fallback = releaseID;
+            }
+        }
+    }
+    return fallback;
+}
+
+- (void)searchMusicBrainz
+{
+    NSString *title = OTEscapeLucene(self.title);
+    NSString *query;
+    if (self.originalArtist.length > 0) {
+        query = [NSString stringWithFormat:@"recording:\"%@\" AND artist:\"%@\"",
+                 title, OTEscapeLucene(self.originalArtist)];
+    } else {
+        query = [NSString stringWithFormat:@"recording:\"%@\"", title];
+    }
+    NSString *urlString = [NSString stringWithFormat:
+                           @"https://musicbrainz.org/ws/2/recording/?query=%@&fmt=json&limit=6",
+                           OTEncodedQueryComponent(query)];
+    NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
-        completion(nil, matchedTitle, matchedArtist,
-                   [NSError errorWithDomain:@"OTArtworkLookup" code:-6
-                                   userInfo:@{NSLocalizedDescriptionKey: @"Portada no válida"}]);
+        [self searchYouTubeMusic];
         return;
     }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.timeoutInterval = 15.0;
+    request.HTTPMethod = @"GET";
+    [request setValue:@"OpenTune9/1.5 (https://github.com/lofturb/IOpenTune)" forHTTPHeaderField:@"User-Agent"];
     __weak typeof(self) weakSelf = self;
     NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request
                                                 completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) {
+        if (!strongSelf) return;
+        id json = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+        NSArray *recordings = nil;
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            id raw = ((NSDictionary *)json)[@"recordings"];
+            if ([raw isKindOfClass:[NSArray class]]) recordings = raw;
+        }
+        NSString *bestReleaseID = nil;
+        NSString *bestTitle = nil;
+        NSString *bestArtist = nil;
+        double bestScore = 0.0;
+        for (id object in recordings ?: @[]) {
+            if (![object isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *recording = (NSDictionary *)object;
+            NSString *candidateTitle = OTTrimString(recording[@"title"]);
+            NSString *candidateArtist = [strongSelf artistFromMusicBrainzRecording:recording];
+            double titleScore = [strongSelf titleScoreForCandidate:candidateTitle];
+            double mbScore = [recording[@"score"] doubleValue] / 100.0;
+            if (titleScore < 0.62 || (mbScore > 0 && mbScore < 0.6)) continue;
+            if (strongSelf.originalArtist.length > 0) {
+                double artistScore = OTSimilarity(strongSelf.originalArtist, candidateArtist);
+                if (artistScore < 0.5) continue;
+            }
+            NSString *releaseID = [strongSelf releaseIDFromMusicBrainzRecording:recording];
+            if (releaseID.length == 0) continue;
+            double score = titleScore * 0.7 + MAX(mbScore, 0.5) * 0.3;
+            if (score > bestScore) {
+                bestScore = score;
+                bestReleaseID = releaseID;
+                bestTitle = candidateTitle;
+                bestArtist = candidateArtist;
+            }
+        }
+        if (bestReleaseID.length > 0) {
+            NSString *artwork = [NSString stringWithFormat:
+                                 @"https://coverartarchive.org/release/%@/front-500", bestReleaseID];
+            [strongSelf deliverArtworkURLString:artwork
+                                   matchedTitle:bestTitle
+                                  matchedArtist:bestArtist
+                                        failure:^{
+                [strongSelf searchYouTubeMusic];
+            }];
             return;
         }
-        if (error || data.length < 200) {
-            completion(nil, matchedTitle, matchedArtist,
-                       error ?: [NSError errorWithDomain:@"OTArtworkLookup" code:-7
-                                                userInfo:@{NSLocalizedDescriptionKey: @"No se pudo descargar la portada"}]);
+        [strongSelf rememberError:error];
+        [strongSelf searchYouTubeMusic];
+    }];
+    [task resume];
+}
+
+#pragma mark - YouTube Music
+
+- (void)searchYouTubeMusic
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __weak typeof(self) weakSelf = self;
+        [[OTInnertube shared] search:[self primaryQuery]
+                              filter:OTSearchFilterSongs
+                          completion:^(NSArray<OTSection *> *sections, NSString *continuation, NSError *error) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            OTItem *best = nil;
+            double bestScore = -1.0;
+            for (OTSection *section in sections ?: @[]) {
+                for (OTItem *item in section.items ?: @[]) {
+                    if (item.itemId.length == 0 || item.thumbnailURL.length == 0) continue;
+                    if (item.type != OTItemTypeSong && item.type != OTItemTypeVideo) continue;
+                    double score = [strongSelf scoreForTitle:item.title
+                                                      artist:item.artistsText
+                                                       album:item.albumText
+                                                    duration:(double)item.duration];
+                    if (score >= 0.68 && score > bestScore) {
+                        bestScore = score;
+                        best = item;
+                    }
+                }
+            }
+            if (best) {
+                [strongSelf deliverArtworkURLString:best.thumbnailURL
+                                       matchedTitle:best.title
+                                      matchedArtist:best.artistsText
+                                            failure:^{
+                    [strongSelf finishLookupWithError:nil];
+                }];
+                return;
+            }
+            [strongSelf rememberError:error];
+            [strongSelf finishLookupWithError:error];
+        }];
+    });
+}
+
+#pragma mark - Descarga y guardado
+
+- (BOOL)isImageData:(NSData *)data
+{
+    if (data.length < 200) {
+        return NO;
+    }
+    const unsigned char *bytes = (const unsigned char *)data.bytes;
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8) return YES;       // JPEG
+    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E) return YES; // PNG
+    if (bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F') return YES;    // GIF
+    if (data.length > 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' &&
+        bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') return YES;
+    return NO;
+}
+
+- (void)deliverArtworkURLString:(NSString *)artworkURLString
+                   matchedTitle:(NSString *)matchedTitle
+                  matchedArtist:(NSString *)matchedArtist
+                        failure:(void (^)(void))failure
+{
+    if (self.finished) {
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:artworkURLString ?: @""];
+    if (!url || (url.scheme.length > 0 && ![url.scheme.lowercaseString isEqualToString:@"http"] &&
+                 ![url.scheme.lowercaseString isEqualToString:@"https"])) {
+        [self rememberError:[NSError errorWithDomain:@"OTArtworkLookup" code:-6
+                                           userInfo:@{NSLocalizedDescriptionKey: @"Portada no válida"}]];
+        if (failure) failure();
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.timeoutInterval = 20.0;
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request
+                                                completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? [(NSHTTPURLResponse *)response statusCode] : 200;
+        if (error || status < 200 || status >= 300 || ![strongSelf isImageData:data]) {
+            NSError *finalError = error ?: [NSError errorWithDomain:@"OTArtworkLookup" code:-7
+                                                         userInfo:@{NSLocalizedDescriptionKey: @"No se pudo descargar la portada"}];
+            [strongSelf rememberError:finalError];
+            if (failure) {
+                failure();
+            } else {
+                [strongSelf finishLookupWithError:finalError];
+            }
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (strongSelf.finished) return;
             NSString *saved = [OTLocalMedia saveLookupArtworkData:data forPath:strongSelf.localPath];
             if (saved.length == 0) {
-                completion(nil, matchedTitle, matchedArtist,
-                           [NSError errorWithDomain:@"OTArtworkLookup" code:-8
-                                           userInfo:@{NSLocalizedDescriptionKey: @"No se pudo guardar la portada"}]);
-            } else {
-                completion(saved, matchedTitle, matchedArtist, nil);
+                NSError *saveError = [NSError errorWithDomain:@"OTArtworkLookup" code:-8
+                                                    userInfo:@{NSLocalizedDescriptionKey: @"No se pudo guardar la portada"}];
+                [strongSelf rememberError:saveError];
+                if (failure) {
+                    failure();
+                } else {
+                    [strongSelf finishLookupWithError:saveError];
+                }
+                return;
+            }
+            if (strongSelf.finished) return;
+            strongSelf.finished = YES;
+            OTArtworkLookupCompletion done = strongSelf.finalCompletion;
+            strongSelf.finalCompletion = nil;
+            if (done) {
+                done(saved, matchedTitle, matchedArtist, nil);
             }
         });
     }];
