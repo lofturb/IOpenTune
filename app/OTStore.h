@@ -50,6 +50,7 @@
 - (NSInteger)addItems:(NSArray<OTItem *> *)items toPlaylistWithId:(NSString *)playlistId;
 - (void)savePlaylist:(OTPlaylist *)playlist;
 - (void)removeItem:(OTItem *)item fromPlaylistWithId:(NSString *)playlistId;
+- (NSInteger)removeItemsAtIndexes:(NSIndexSet *)indexes fromPlaylistWithId:(NSString *)playlistId;
 - (OTPlaylist *)playlistWithId:(NSString *)playlistId;
 - (BOOL)containsItem:(OTItem *)item inPlaylistWithId:(NSString *)playlistId;
 

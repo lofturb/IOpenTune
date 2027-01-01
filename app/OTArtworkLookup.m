@@ -146,6 +146,8 @@ static double OTSimilarity(NSString *left, NSString *right)
     return MAX(0.0, 1.0 - (double)distance / (double)MAX(alen, blen));
 }
 
+static NSMutableSet *gActiveArtworkLookups = nil;
+
 static NSString *OTEncodedQueryComponent(NSString *string)
 {
     NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
@@ -165,6 +167,13 @@ static NSString *OTEncodedQueryComponent(NSString *string)
 @end
 
 @implementation OTArtworkLookup
+
++ (void)initialize
+{
+    if (self == [OTArtworkLookup class]) {
+        gActiveArtworkLookups = [NSMutableSet set];
+    }
+}
 
 + (void)lookupArtworkForItem:(OTItem *)item
                   completion:(void (^)(NSString *, NSString *, NSString *, NSError *))completion
@@ -271,7 +280,22 @@ static NSString *OTEncodedQueryComponent(NSString *string)
             lookup.artist = @"";
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            [lookup beginLookupWithCompletion:completion];
+            // Mantener la busqueda viva hasta que termine: la sesion usa bloques
+            // con referencia debil y, sin esta retencion, se perderia la respuesta.
+            @synchronized(gActiveArtworkLookups) {
+                [gActiveArtworkLookups addObject:lookup];
+            }
+            [lookup beginLookupWithCompletion:^(NSString *artworkURLString,
+                                                NSString *matchedTitle,
+                                                NSString *matchedArtist,
+                                                NSError *error) {
+                @synchronized(gActiveArtworkLookups) {
+                    [gActiveArtworkLookups removeObject:lookup];
+                }
+                if (completion) {
+                    completion(artworkURLString, matchedTitle, matchedArtist, error);
+                }
+            }];
         });
     });
 }

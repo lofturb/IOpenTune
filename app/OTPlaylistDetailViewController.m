@@ -224,10 +224,14 @@
 @property (nonatomic, strong) UIButton *moreButton;
 @property (nonatomic, strong) UIView *progressTrack;
 @property (nonatomic, strong) UIView *progressFill;
+@property (nonatomic, strong) UIView *selectionCircle;
+@property (nonatomic, strong) UIImageView *selectionCheck;
 @property (nonatomic, strong) OTItem *item;
+@property (nonatomic, assign) BOOL currentTrack;
 @property (nonatomic, copy) void (^moreHandler)(OTItem *item);
 - (void)configureWithItem:(OTItem *)item current:(BOOL)current downloading:(BOOL)downloading progress:(double)progress;
 - (void)updateProgress:(double)progress;
+- (void)setSelectionMode:(BOOL)selectionMode selected:(BOOL)selected;
 @end
 
 @implementation OTPlaylistTrackCell
@@ -287,6 +291,21 @@
         [_moreButton addTarget:self action:@selector(handleMore) forControlEvents:UIControlEventTouchUpInside];
         [_cardView addSubview:_moreButton];
 
+        _selectionCircle = [[UIView alloc] initWithFrame:CGRectZero];
+        _selectionCircle.layer.cornerRadius = 12.0;
+        _selectionCircle.layer.borderWidth = 2.0;
+        _selectionCircle.layer.borderColor = [OTTheme outline].CGColor;
+        _selectionCircle.hidden = YES;
+        _selectionCircle.userInteractionEnabled = NO;
+        [_cardView addSubview:_selectionCircle];
+
+        _selectionCheck = [[UIImageView alloc] initWithFrame:CGRectZero];
+        _selectionCheck.image = [OTTheme icon:OTIconCheck size:15 weight:2.4];
+        _selectionCheck.tintColor = [OTTheme onPrimary];
+        _selectionCheck.contentMode = UIViewContentModeCenter;
+        _selectionCheck.hidden = YES;
+        [_selectionCircle addSubview:_selectionCheck];
+
         _progressTrack = [[UIView alloc] initWithFrame:CGRectZero];
         _progressTrack.backgroundColor = [OTTheme surfaceHighest];
         _progressTrack.layer.cornerRadius = 1.5;
@@ -312,6 +331,8 @@
     CGFloat cardH = self.cardView.bounds.size.height;
     self.artworkView.frame = CGRectMake(12.0, (cardH - 48.0) / 2.0, 48.0, 48.0);
     self.moreButton.frame = CGRectMake(cardW - 40.0, (cardH - 34.0) / 2.0, 34.0, 34.0);
+    self.selectionCircle.frame = CGRectMake(cardW - 35.0, (cardH - 24.0) / 2.0, 24.0, 24.0);
+    self.selectionCheck.frame = self.selectionCircle.bounds;
     self.durationLabel.frame = CGRectMake(cardW - 92.0, (cardH - 18.0) / 2.0, 44.0, 18.0);
     self.statusView.frame = CGRectMake(cardW - 126.0, (cardH - 22.0) / 2.0, 22.0, 22.0);
     self.progressLabel.frame = CGRectMake(cardW - 224.0, cardH / 2.0 - 9.0, 102.0, 18.0);
@@ -337,6 +358,7 @@
 - (void)configureWithItem:(OTItem *)item current:(BOOL)current downloading:(BOOL)downloading progress:(double)progress
 {
     self.item = item;
+    self.currentTrack = current;
     self.titleLabel.text = item.title;
     self.titleLabel.textColor = current ? [OTTheme primary] : [OTTheme text];
     NSString *subtitle = [item displaySubtitle];
@@ -369,15 +391,14 @@
 
     self.progressLabel.hidden = !downloading;
     self.progressTrack.hidden = !downloading;
-    self.statusView.hidden = downloading;
+    self.statusView.hidden = downloading || item.isLocalFile;
 
     if (downloading) {
         self.progressLabel.text = [NSString stringWithFormat:@"Descargando… %ld%%",
                                    (long)llround(MAX(0.0, MIN(1.0, progress)) * 100.0)];
         self.statusView.image = nil;
     } else if (item.isLocalFile) {
-        self.statusView.image = [OTTheme icon:OTIconDownload size:20];
-        self.statusView.tintColor = [OTTheme primary];
+        self.statusView.image = nil;
     } else if ([[OTStore sharedStore] isDownloaded:item]) {
         self.statusView.image = [OTTheme icon:OTIconCheck size:20 weight:2.2];
         self.statusView.tintColor = [OTTheme tertiary];
@@ -386,6 +407,25 @@
         self.statusView.tintColor = [OTTheme secondaryText];
     }
     [self updateProgress:progress];
+}
+
+- (void)setSelectionMode:(BOOL)selectionMode selected:(BOOL)selected
+{
+    self.selectionCircle.hidden = !selectionMode;
+    self.selectionCheck.hidden = !(selectionMode && selected);
+    self.moreButton.hidden = selectionMode;
+    self.selectionCircle.backgroundColor = selected ? [OTTheme primary] : [UIColor clearColor];
+    self.selectionCircle.layer.borderColor = (selected ? [OTTheme primary] : [OTTheme outline]).CGColor;
+    if (selectionMode && selected) {
+        self.cardView.layer.borderColor = [OTTheme primary].CGColor;
+        self.cardView.backgroundColor = [OTTheme surfaceHigh];
+    } else if (self.currentTrack) {
+        self.cardView.layer.borderColor = [OTTheme primary].CGColor;
+        self.cardView.backgroundColor = [OTTheme surfaceHigh];
+    } else {
+        self.cardView.layer.borderColor = [OTTheme cardBorder].CGColor;
+        self.cardView.backgroundColor = [OTTheme surface];
+    }
 }
 
 - (void)updateProgress:(double)progress
@@ -421,11 +461,15 @@
 @property (nonatomic, strong) OTEmptyView *emptyFooterView;
 
 @property (nonatomic, strong) NSArray<OTItem *> *filteredItems;
+@property (nonatomic, strong) NSArray<NSNumber *> *filteredOriginalIndices;
 @property (nonatomic, copy) NSString *searchQuery;
 @property (nonatomic, assign) NSInteger filterIndex;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *progressByItemId;
 @property (nonatomic, assign) CGFloat lastHeaderWidth;
 @property (nonatomic, assign) BOOL artworkLookupRunning;
+@property (nonatomic, assign) BOOL selectionMode;
+@property (nonatomic, strong) NSMutableIndexSet *selectedIndices;
+@property (nonatomic, strong) UIButton *selectionActionButton;
 @end
 
 @implementation OTPlaylistDetailViewController
@@ -435,7 +479,9 @@
     self = [super init];
     if (self) {
         _filteredItems = @[];
+        _filteredOriginalIndices = @[];
         _progressByItemId = [NSMutableDictionary dictionary];
+        _selectedIndices = [NSMutableIndexSet indexSet];
     }
     return self;
 }
@@ -517,6 +563,17 @@
     self.moreButton = [OTTheme iconButton:OTIconMoreVert size:22 color:[OTTheme text]
                                    target:self action:@selector(showHeaderMenu)];
     [self.topBar addSubview:self.moreButton];
+
+    self.selectionActionButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.selectionActionButton.backgroundColor = [OTTheme primary];
+    self.selectionActionButton.layer.cornerRadius = 18.0;
+    self.selectionActionButton.titleLabel.font = [OTTheme labelLarge];
+    [self.selectionActionButton setTitle:@"Acciones" forState:UIControlStateNormal];
+    [self.selectionActionButton setTitleColor:[OTTheme onPrimary] forState:UIControlStateNormal];
+    [self.selectionActionButton addTarget:self action:@selector(showSelectionActions)
+                         forControlEvents:UIControlEventTouchUpInside];
+    self.selectionActionButton.hidden = YES;
+    [self.topBar addSubview:self.selectionActionButton];
 }
 
 - (void)buildTable
@@ -529,6 +586,11 @@
     self.tableView.rowHeight = 80.0;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.tableView registerClass:[OTPlaylistTrackCell class] forCellReuseIdentifier:@"OTPlaylistTrackCell"];
+    UILongPressGestureRecognizer *longPress =
+        [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
+    longPress.minimumPressDuration = 0.45;
+    longPress.allowableMovement = 14.0;
+    [self.tableView addGestureRecognizer:longPress];
     [self.view addSubview:self.tableView];
 
     self.headerView = [[OTPlaylistHeaderView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 486.0)];
@@ -560,6 +622,7 @@
     self.backButton.frame = CGRectMake(4.0, top + 6.0, 44.0, 44.0);
     self.titleLabel.frame = CGRectMake(56.0, top + 6.0, width - 112.0, 44.0);
     self.moreButton.frame = CGRectMake(width - 48.0, top + 6.0, 44.0, 44.0);
+    self.selectionActionButton.frame = CGRectMake(width - 116.0, top + 12.0, 100.0, 36.0);
     self.tableView.frame = CGRectMake(0, top + 56.0, width, height - top - 56.0);
     [self layoutHeaderForWidth:width];
     [self updateBottomInset];
@@ -609,14 +672,18 @@
     OTPlaylist *playlist = self.playlist;
     if (!playlist) {
         self.filteredItems = @[];
+        self.filteredOriginalIndices = @[];
         [self.tableView reloadData];
         [self updateHeader];
+        [self updateSelectionBar];
         return;
     }
     NSString *query = [self.searchQuery stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     OTStore *store = [OTStore sharedStore];
     NSMutableArray<OTItem *> *result = [NSMutableArray array];
-    for (OTItem *item in playlist.items) {
+    NSMutableArray<NSNumber *> *originalIndices = [NSMutableArray array];
+    for (NSUInteger itemIndex = 0; itemIndex < playlist.items.count; itemIndex++) {
+        OTItem *item = playlist.items[itemIndex];
         BOOL local = item.isLocalFile;
         BOOL downloaded = local ? [[NSFileManager defaultManager] fileExistsAtPath:item.localPath] : [store isDownloaded:item];
         if (self.filterIndex == 1 && !local) {
@@ -640,9 +707,24 @@
             }
         }
         [result addObject:item];
+        [originalIndices addObject:@(itemIndex)];
     }
     self.filteredItems = result;
+    self.filteredOriginalIndices = originalIndices;
+
+    if (self.selectionMode) {
+        NSMutableIndexSet *valid = [NSMutableIndexSet indexSet];
+        NSUInteger totalItems = playlist.items.count;
+        [self.selectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+            if (idx < totalItems) {
+                [valid addIndex:idx];
+            }
+        }];
+        self.selectedIndices = valid;
+    }
+
     [self updateHeader];
+    [self updateSelectionBar];
     [self updateEmptyFooter];
     [self.tableView reloadData];
 }
@@ -732,6 +814,9 @@
     BOOL downloading = [[OTDownloads sharedDownloads] isDownloadingItem:item];
     double progress = [self.progressByItemId[item.itemId ?: @""] doubleValue];
     [cell configureWithItem:item current:current downloading:downloading progress:progress];
+    NSInteger originalIndex = [self originalIndexForFilteredRow:indexPath.row];
+    BOOL selected = originalIndex != NSNotFound && [self.selectedIndices containsIndex:(NSUInteger)originalIndex];
+    [cell setSelectionMode:self.selectionMode selected:selected];
     __weak typeof(self) weakSelf = self;
     __weak OTPlaylistTrackCell *weakCell = cell;
     cell.moreHandler = ^(OTItem *selected) {
@@ -746,13 +831,21 @@
     if (indexPath.row >= (NSInteger)self.filteredItems.count) {
         return;
     }
-    OTItem *item = self.filteredItems[indexPath.row];
-    NSArray<OTItem *> *queue = [self playableItemsFrom:self.filteredItems];
-    if (queue.count == 0) {
+    NSInteger originalIndex = [self originalIndexForFilteredRow:indexPath.row];
+    if (originalIndex == NSNotFound) {
         return;
     }
-    [OTPlayer sharedPlayer].shuffle = NO;
-    [[OTPlayer sharedPlayer] playItem:item inQueue:queue];
+    if (self.selectionMode) {
+        if ([self.selectedIndices containsIndex:(NSUInteger)originalIndex]) {
+            [self.selectedIndices removeIndex:(NSUInteger)originalIndex];
+        } else {
+            [self.selectedIndices addIndex:(NSUInteger)originalIndex];
+        }
+        [self updateSelectionBar];
+        [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+        return;
+    }
+    [self playPlaylistItemAtIndex:originalIndex];
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath
@@ -766,6 +859,15 @@
         return;
     }
     if (indexPath.row >= (NSInteger)self.filteredItems.count) {
+        return;
+    }
+    NSInteger originalIndex = [self originalIndexForFilteredRow:indexPath.row];
+    if (originalIndex != NSNotFound) {
+        [[OTStore sharedStore] removeItemsAtIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)originalIndex]
+                                 fromPlaylistWithId:self.playlistId];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+        [self reloadFromStore];
+        [OTTheme showToast:@"Quitado de la lista" inView:self.view];
         return;
     }
     OTItem *item = self.filteredItems[indexPath.row];
@@ -796,8 +898,54 @@
 
 - (NSArray<OTItem *> *)allPlayableItems
 {
-    NSArray *source = self.filteredItems.count > 0 ? self.filteredItems : (self.playlist.items ?: @[]);
-    return [self playableItemsFrom:source];
+    // La busqueda y los filtros solo cambian lo que se ve: la reproduccion
+    // siempre sigue la lista original en su orden.
+    return [self playableItemsFrom:(self.playlist.items ?: @[])];
+}
+
+- (NSInteger)originalIndexForFilteredRow:(NSInteger)row
+{
+    if (row < 0 || row >= (NSInteger)self.filteredOriginalIndices.count) {
+        return NSNotFound;
+    }
+    return [self.filteredOriginalIndices[row] integerValue];
+}
+
+- (NSInteger)originalIndexForItem:(OTItem *)item
+{
+    NSArray<OTItem *> *items = self.playlist.items ?: @[];
+    NSUInteger index = [items indexOfObjectIdenticalTo:item];
+    if (index != NSNotFound) {
+        return (NSInteger)index;
+    }
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        if (item.itemId.length > 0 && [items[i].itemId isEqualToString:item.itemId]) {
+            return i;
+        }
+    }
+    return NSNotFound;
+}
+
+- (void)playPlaylistItemAtIndex:(NSInteger)originalIndex
+{
+    NSArray<OTItem *> *items = self.playlist.items ?: @[];
+    NSMutableArray<OTItem *> *queue = [NSMutableArray array];
+    NSInteger startIndex = NSNotFound;
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        OTItem *entry = items[i];
+        if (!entry.isPlayable) {
+            continue;
+        }
+        if (i == originalIndex) {
+            startIndex = (NSInteger)queue.count;
+        }
+        [queue addObject:entry];
+    }
+    if (startIndex == NSNotFound || queue.count == 0) {
+        return;
+    }
+    [OTPlayer sharedPlayer].shuffle = NO;
+    [[OTPlayer sharedPlayer] setQueue:queue startIndex:startIndex];
 }
 
 - (void)playAll
@@ -1008,9 +1156,10 @@
     __weak typeof(self) weakSelf = self;
     NSMutableArray<OTSheetAction *> *actions = [NSMutableArray array];
     [actions addObject:[OTSheetAction actionWithTitle:@"Reproducir" icon:OTIconPlay handler:^{
-        NSArray *queue = [weakSelf playableItemsFrom:(weakSelf.filteredItems.count > 0 ? weakSelf.filteredItems : weakSelf.playlist.items)];
-        [OTPlayer sharedPlayer].shuffle = NO;
-        [[OTPlayer sharedPlayer] playItem:item inQueue:queue];
+        NSInteger originalIndex = [weakSelf originalIndexForItem:item];
+        if (originalIndex != NSNotFound) {
+            [weakSelf playPlaylistItemAtIndex:originalIndex];
+        }
     }]];
     [actions addObject:[OTSheetAction actionWithTitle:@"Añadir a la cola" icon:OTIconQueue handler:^{
         [[OTPlayer sharedPlayer] addToQueue:item];
@@ -1087,26 +1236,270 @@
         [OTTheme showToast:@"Las canciones locales ya tienen portada" inView:self.view];
         return;
     }
-    self.artworkLookupRunning = YES;
-    NSString *message = targets.count == 1
-        ? @"Buscando la portada de la canción local…"
-        : [NSString stringWithFormat:@"Buscando portadas de %lu canciones locales…", (unsigned long)targets.count];
-    [OTTheme showToast:message inView:self.view];
-    [self processArtworkTargets:targets index:0 found:0];
+    [self startArtworkLookupForTargets:targets];
 }
 
 - (void)lookupArtworkForLocalItem:(OTItem *)item
+{
+    if (!item.isLocalFile) {
+        return;
+    }
+    [self startArtworkLookupForTargets:@[item]];
+}
+
+- (void)startArtworkLookupForTargets:(NSArray<OTItem *> *)targets
 {
     if (self.artworkLookupRunning) {
         [OTTheme showToast:@"Ya se están buscando portadas…" inView:self.view];
         return;
     }
-    if (!item.isLocalFile) {
+    NSMutableArray<OTItem *> *valid = [NSMutableArray array];
+    for (OTItem *item in targets) {
+        if (item.isLocalFile && item.thumbnailURL.length == 0 &&
+            [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+            [valid addObject:item];
+        }
+    }
+    if (valid.count == 0) {
+        [OTTheme showToast:@"No hay canciones locales sin portada" inView:self.view];
         return;
     }
     self.artworkLookupRunning = YES;
-    [OTTheme showToast:@"Buscando la portada…" inView:self.view];
-    [self processArtworkTargets:@[item] index:0 found:0];
+    NSString *message = valid.count == 1
+        ? @"Buscando la portada de la canción local…"
+        : [NSString stringWithFormat:@"Buscando portadas de %lu canciones locales…", (unsigned long)valid.count];
+    [OTTheme showToast:message inView:self.view];
+    [self processArtworkTargets:valid index:0 found:0];
+}
+
+#pragma mark - Seleccion multiple
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)recognizer
+{
+    if (recognizer.state != UIGestureRecognizerStateBegan) {
+        return;
+    }
+    CGPoint point = [recognizer locationInView:self.tableView];
+    NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:point];
+    if (!indexPath) {
+        return;
+    }
+    NSInteger originalIndex = [self originalIndexForFilteredRow:indexPath.row];
+    if (originalIndex == NSNotFound) {
+        return;
+    }
+    [self.headerView.searchField resignFirstResponder];
+    if (!self.selectionMode) {
+        self.selectionMode = YES;
+        [self.selectedIndices removeAllIndexes];
+        [self.selectedIndices addIndex:(NSUInteger)originalIndex];
+        [self updateSelectionBar];
+        [self.tableView reloadData];
+    } else {
+        if ([self.selectedIndices containsIndex:(NSUInteger)originalIndex]) {
+            [self.selectedIndices removeIndex:(NSUInteger)originalIndex];
+        } else {
+            [self.selectedIndices addIndex:(NSUInteger)originalIndex];
+        }
+        [self updateSelectionBar];
+        [self.tableView reloadData];
+    }
+}
+
+- (void)exitSelectionMode
+{
+    if (!self.selectionMode) {
+        return;
+    }
+    self.selectionMode = NO;
+    [self.selectedIndices removeAllIndexes];
+    [self updateSelectionBar];
+    [self updateHeader];
+    [self.tableView reloadData];
+}
+
+- (void)updateSelectionBar
+{
+    if (self.selectionMode) {
+        NSUInteger count = self.selectedIndices.count;
+        [self.backButton setImage:[OTTheme icon:OTIconClose size:22] forState:UIControlStateNormal];
+        if (count == 0) {
+            self.titleLabel.text = @"Selecciona canciones";
+        } else if (count == 1) {
+            self.titleLabel.text = @"1 seleccionada";
+        } else {
+            self.titleLabel.text = [NSString stringWithFormat:@"%lu seleccionadas", (unsigned long)count];
+        }
+        self.moreButton.hidden = YES;
+        self.selectionActionButton.hidden = NO;
+        self.selectionActionButton.enabled = (count > 0);
+        self.selectionActionButton.alpha = count > 0 ? 1.0 : 0.5;
+    } else {
+        [self.backButton setImage:[OTTheme icon:OTIconBack size:22] forState:UIControlStateNormal];
+        self.moreButton.hidden = NO;
+        self.selectionActionButton.hidden = YES;
+        self.selectionActionButton.enabled = YES;
+        self.selectionActionButton.alpha = 1.0;
+    }
+}
+
+- (NSArray<OTItem *> *)selectedItems
+{
+    NSMutableArray<OTItem *> *items = [NSMutableArray array];
+    NSArray<OTItem *> *playlistItems = self.playlist.items ?: @[];
+    NSUInteger total = playlistItems.count;
+    [self.selectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+        if (idx < total) {
+            [items addObject:playlistItems[idx]];
+        }
+    }];
+    return items;
+}
+
+- (void)showSelectionActions
+{
+    if (!self.selectionMode) {
+        return;
+    }
+    NSArray<OTItem *> *items = [self selectedItems];
+    if (items.count == 0) {
+        [OTTheme showToast:@"Selecciona al menos una canción" inView:self.view];
+        return;
+    }
+    NSInteger playableCount = 0;
+    NSInteger pendingCount = 0;
+    NSInteger downloadedRemoteCount = 0;
+    NSMutableArray<OTItem *> *localTargets = [NSMutableArray array];
+    for (OTItem *item in items) {
+        if (item.isPlayable) {
+            playableCount++;
+        }
+        if (item.isLocalFile) {
+            if (item.thumbnailURL.length == 0 &&
+                [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+                [localTargets addObject:item];
+            }
+        } else if ([[OTStore sharedStore] isDownloaded:item]) {
+            downloadedRemoteCount++;
+        } else {
+            pendingCount++;
+        }
+    }
+
+    __weak typeof(self) weakSelf = self;
+    NSMutableArray<OTSheetAction *> *actions = [NSMutableArray array];
+
+    if (playableCount > 0) {
+        [actions addObject:[OTSheetAction actionWithTitle:@"Añadir a la cola"
+                                                     subtitle:[NSString stringWithFormat:@"%ld %@", (long)playableCount,
+                                                               playableCount == 1 ? @"canción" : @"canciones"]
+                                                         icon:OTIconQueue
+                                                      handler:^{
+            NSInteger added = 0;
+            for (OTItem *item in items) {
+                if (item.isPlayable) {
+                    [[OTPlayer sharedPlayer] addToQueue:item];
+                    added++;
+                }
+            }
+            [OTTheme showToast:[NSString stringWithFormat:@"%ld %@ a la cola", (long)added,
+                                added == 1 ? @"añadida" : @"añadidas"] inView:weakSelf.view];
+            [weakSelf exitSelectionMode];
+        }]];
+    }
+
+    [actions addObject:[OTSheetAction actionWithTitle:@"Añadir a lista de reproducción"
+                                                 icon:OTIconPlaylist
+                                              handler:^{
+        UIViewController *presenter = weakSelf;
+        if (presenter) {
+            OTPresentPlaylistPicker(presenter, items, ^(NSInteger added) {
+                [weakSelf exitSelectionMode];
+            });
+        }
+    }]];
+
+    if (pendingCount > 0) {
+        [actions addObject:[OTSheetAction actionWithTitle:@"Descargar seleccionadas"
+                                                     icon:OTIconDownload
+                                                  handler:^{
+            NSInteger started = 0;
+            for (OTItem *item in items) {
+                if (!item.isLocalFile && item.isPlayable &&
+                    ![[OTStore sharedStore] isDownloaded:item] &&
+                    ![[OTDownloads sharedDownloads] isDownloadingItem:item]) {
+                    [[OTDownloads sharedDownloads] downloadItem:item progress:nil completion:nil];
+                    started++;
+                }
+            }
+            if (started > 0) {
+                [OTTheme showToast:[NSString stringWithFormat:@"Descargando %ld canciones…", (long)started]
+                            inView:weakSelf.view];
+            }
+            [weakSelf exitSelectionMode];
+            [weakSelf applyFiltersAndReload];
+        }]];
+    }
+
+    if (localTargets.count > 0) {
+        NSString *title = localTargets.count == 1
+            ? @"Buscar portada de la canción local"
+            : [NSString stringWithFormat:@"Buscar portadas de %lu canciones locales",
+               (unsigned long)localTargets.count];
+        [actions addObject:[OTSheetAction actionWithTitle:title
+                                                     icon:OTIconSearch
+                                                  handler:^{
+            [weakSelf startArtworkLookupForTargets:localTargets];
+            [weakSelf exitSelectionMode];
+        }]];
+    }
+
+    if (downloadedRemoteCount > 0) {
+        OTSheetAction *removeDownloads = [OTSheetAction actionWithTitle:@"Eliminar descarga"
+                                                                  icon:OTIconTrash
+                                                               handler:^{
+            for (OTItem *item in items) {
+                if (!item.isLocalFile && [[OTStore sharedStore] isDownloaded:item]) {
+                    [[OTStore sharedStore] removeDownloadForItem:item];
+                }
+            }
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+            [OTTheme showToast:@"Descargas eliminadas" inView:weakSelf.view];
+            [weakSelf exitSelectionMode];
+            [weakSelf applyFiltersAndReload];
+        }];
+        removeDownloads.destructive = YES;
+        [actions addObject:removeDownloads];
+    }
+
+    OTSheetAction *remove = [OTSheetAction actionWithTitle:@"Quitar de la lista"
+                                                     icon:OTIconTrash
+                                                  handler:^{
+        NSMutableIndexSet *indexes = [weakSelf.selectedIndices mutableCopy];
+        NSInteger removed = [[OTStore sharedStore] removeItemsAtIndexes:indexes
+                                                        fromPlaylistWithId:weakSelf.playlistId];
+        [weakSelf exitSelectionMode];
+        if (removed > 0) {
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+            [weakSelf reloadFromStore];
+            NSString *message = removed == 1
+                ? @"Canción quitada de la lista"
+                : [NSString stringWithFormat:@"%ld canciones quitadas de la lista", (long)removed];
+            [OTTheme showToast:message inView:weakSelf.view];
+        }
+    }];
+    remove.destructive = YES;
+    [actions addObject:remove];
+
+    [actions addObject:[OTSheetAction actionWithTitle:@"Cancelar" icon:OTIconClose handler:nil]];
+
+    NSString *title = items.count == 1
+        ? (items[0].title ?: @"1 canción")
+        : [NSString stringWithFormat:@"%lu canciones seleccionadas", (unsigned long)items.count];
+    OTSheetViewController *sheet = [OTSheetViewController sheetWithTitle:title
+                                                                subtitle:@"Acciones para la selección"
+                                                                 actions:actions];
+    [sheet presentFrom:self];
 }
 
 - (void)processArtworkTargets:(NSArray<OTItem *> *)targets index:(NSInteger)index found:(NSInteger)found
@@ -1243,6 +1636,10 @@
 
 - (void)handleBack
 {
+    if (self.selectionMode) {
+        [self exitSelectionMode];
+        return;
+    }
     [self.navigationController popViewControllerAnimated:YES];
 }
 

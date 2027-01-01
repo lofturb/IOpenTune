@@ -381,6 +381,37 @@ static NSString *const OTKeyQuality = @"ot.audioQuality";
     [self savePlaylists:all];
 }
 
+- (NSInteger)removeItemsAtIndexes:(NSIndexSet *)indexes fromPlaylistWithId:(NSString *)playlistId
+{
+    if (indexes.count == 0 || playlistId.length == 0) {
+        return 0;
+    }
+    NSMutableArray *all = [[self playlists] mutableCopy];
+    NSInteger removed = 0;
+    for (OTPlaylist *playlist in all) {
+        if (![playlist.playlistId isEqualToString:playlistId]) {
+            continue;
+        }
+        NSMutableIndexSet *valid = [indexes mutableCopy];
+        if (playlist.items.count == 0) {
+            [valid removeAllIndexes];
+        } else if (valid.lastIndex >= playlist.items.count) {
+            [valid removeIndexesInRange:NSMakeRange(playlist.items.count,
+                                                     valid.lastIndex - playlist.items.count + 1)];
+        }
+        if (valid.count == 0) {
+            break;
+        }
+        removed = (NSInteger)valid.count;
+        [playlist.items removeObjectsAtIndexes:valid];
+        break;
+    }
+    if (removed > 0) {
+        [self savePlaylists:all];
+    }
+    return removed;
+}
+
 #pragma mark - Descargas
 
 - (NSString *)downloadsDirectory

@@ -910,14 +910,25 @@
         [OTTheme showToast:@"Añadido a la cola" inView:weakSelf.view];
     }]];
 
-    BOOL downloaded = [[OTStore sharedStore] isDownloaded:item];
-    OTSheetAction *download = [OTSheetAction actionWithTitle:(downloaded ? @"Eliminar descarga" : @"Descargar")
-                                                       icon:(downloaded ? OTIconTrash : OTIconDownload)
-                                                    handler:^{
-        [weakSelf toggleDownload];
-    }];
-    download.destructive = downloaded;
-    [actions addObject:download];
+    [actions addObject:[OTSheetAction actionWithTitle:@"Añadir a lista de reproducción"
+                                                 icon:OTIconPlaylist
+                                              handler:^{
+        UIViewController *presenter = weakSelf;
+        if (presenter) {
+            OTPresentPlaylistPicker(presenter, @[item], nil);
+        }
+    }]];
+
+    if (!item.isLocalFile) {
+        BOOL downloaded = [[OTStore sharedStore] isDownloaded:item];
+        OTSheetAction *download = [OTSheetAction actionWithTitle:(downloaded ? @"Eliminar descarga" : @"Descargar")
+                                                           icon:(downloaded ? OTIconTrash : OTIconDownload)
+                                                        handler:^{
+            [weakSelf toggleDownload];
+        }];
+        download.destructive = downloaded;
+        [actions addObject:download];
+    }
 
     [actions addObject:[OTSheetAction actionWithTitle:@"Compartir"
                                                  icon:OTIconExternal

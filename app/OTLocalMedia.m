@@ -202,6 +202,18 @@ static NSString *OTLocalSHA1(NSString *string)
     return [[NSURL fileURLWithPath:artPath] absoluteString];
 }
 
++ (NSString *)lookupArtworkPathForPath:(NSString *)path
+{
+    if (path.length == 0) {
+        return nil;
+    }
+    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+    NSString *caches = paths.count > 0 ? paths[0] : NSTemporaryDirectory();
+    NSString *directory = [caches stringByAppendingPathComponent:@"PortadasLocales"];
+    NSString *name = [NSString stringWithFormat:@"%@-lookup.img", OTLocalSHA1(path)];
+    return [directory stringByAppendingPathComponent:name];
+}
+
 + (NSString *)saveLookupArtworkData:(NSData *)data forPath:(NSString *)path
 {
     if (data.length == 0 || path.length == 0) {
@@ -214,9 +226,8 @@ static NSString *OTLocalSHA1(NSString *string)
                               withIntermediateDirectories:YES
                                                attributes:nil
                                                     error:NULL];
-    NSString *name = [NSString stringWithFormat:@"%@-lookup.img", OTLocalSHA1(path)];
-    NSString *artPath = [directory stringByAppendingPathComponent:name];
-    if (![data writeToFile:artPath atomically:YES]) {
+    NSString *artPath = [self lookupArtworkPathForPath:path];
+    if (!artPath || ![data writeToFile:artPath atomically:YES]) {
         return nil;
     }
     return [[NSURL fileURLWithPath:artPath] absoluteString];
@@ -278,6 +289,12 @@ static NSString *OTLocalSHA1(NSString *string)
     item.duration = (NSInteger)llround(seconds);
     item.durationText = seconds > 0 ? [self formattedClock:seconds] : @"";
     item.thumbnailURL = [self saveArtworkData:artwork forPath:fullPath];
+    if (item.thumbnailURL.length == 0) {
+        NSString *lookupPath = [self lookupArtworkPathForPath:fullPath];
+        if (lookupPath.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:lookupPath]) {
+            item.thumbnailURL = [[NSURL fileURLWithPath:lookupPath] absoluteString];
+        }
+    }
     return item;
 }
 

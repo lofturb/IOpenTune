@@ -255,3 +255,9 @@ UIButton *OTRoundButton(OTIcon icon, CGFloat size);
 UIView *OTFormatChipView(NSString *text, OTIcon icon);
 void OTAddTopShadow(UIView *view);
 UIViewController *OTTopViewController(void);
+
+// Abre el selector de listas locales para anadir una o varias canciones.
+// completion recibe cuantas canciones se anadieron (0 si ya estaban o se cancela).
+void OTPresentPlaylistPicker(UIViewController *presenter,
+                             NSArray<OTItem *> *items,
+                             void (^completion)(NSInteger added));

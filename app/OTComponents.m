@@ -7,6 +7,7 @@
 #import "OTTheme.h"
 #import "OTPlayer.h"
 #import "OTStore.h"
+#import "OTDownloads.h"
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -1549,6 +1550,119 @@ static CGFloat const OTCarouselItemHeight = 236.0;
 
 @end
 
+
+#pragma mark - Selector de lista
+
+void OTPresentPlaylistPicker(UIViewController *presenter,
+                             NSArray<OTItem *> *items,
+                             void (^completion)(NSInteger added))
+{
+    if (!presenter || items.count == 0) {
+        if (completion) {
+            completion(0);
+        }
+        return;
+    }
+    NSArray<OTItem *> *selectedItems = [items copy];
+    __weak UIViewController *weakPresenter = presenter;
+    NSMutableArray<OTSheetAction *> *actions = [NSMutableArray array];
+    OTStore *store = [OTStore sharedStore];
+
+    for (OTPlaylist *playlist in [store playlists]) {
+        NSString *detail = [NSString stringWithFormat:@"%lu canciones%@",
+                            (unsigned long)playlist.items.count,
+                            playlist.autoDownload ? @" · descarga automática" : @""];
+        NSString *playlistId = playlist.playlistId;
+        [actions addObject:[OTSheetAction actionWithTitle:playlist.name
+                                                    subtitle:detail
+                                                        icon:OTIconPlaylist
+                                                     handler:^{
+            OTPlaylist *target = [store playlistWithId:playlistId];
+            NSInteger added = [store addItems:selectedItems toPlaylistWithId:playlistId];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+            UIViewController *strongPresenter = weakPresenter;
+            if (added == 0) {
+                [OTTheme showToast:@"Ya estaban en la lista" inView:strongPresenter.view];
+            } else {
+                NSInteger downloading = 0;
+                if (target.autoDownload) {
+                    for (OTItem *entry in selectedItems) {
+                        if (entry.isPlayable && !entry.isLocalFile &&
+                            ![store isDownloaded:entry] &&
+                            ![[OTDownloads sharedDownloads] isDownloadingItem:entry]) {
+                            [[OTDownloads sharedDownloads] downloadItem:entry progress:nil completion:nil];
+                            downloading++;
+                        }
+                    }
+                }
+                NSString *message = added == 1
+                    ? @"Añadido a la lista"
+                    : [NSString stringWithFormat:@"%ld añadidas a la lista", (long)added];
+                if (downloading > 0) {
+                    message = [message stringByAppendingFormat:@" · descargando %ld", (long)downloading];
+                }
+                [OTTheme showToast:message inView:strongPresenter.view];
+            }
+            if (completion) {
+                completion(added);
+            }
+        }]];
+    }
+
+    [actions addObject:[OTSheetAction actionWithTitle:@"Nueva lista…"
+                                                 icon:OTIconPlus
+                                              handler:^{
+        OTDialogViewController *dialog =
+            [OTDialogViewController promptWithTitle:@"Nueva lista"
+                                            message:@"Ponle un nombre"
+                                        placeholder:@"Mi lista"
+                                              value:nil
+                                       confirmTitle:@"Crear"
+                                         completion:^(NSString *text) {
+            NSString *name = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (name.length == 0) {
+                name = @"Mi lista";
+            }
+            OTPlaylist *created = [store createPlaylistNamed:name];
+            created.autoDownload = YES;
+            [store savePlaylist:created];
+            NSInteger added = [store addItems:selectedItems toPlaylistWithId:created.playlistId];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"OTLibraryDidChangeNotification" object:nil];
+            NSInteger downloading = 0;
+            for (OTItem *entry in selectedItems) {
+                if (entry.isPlayable && !entry.isLocalFile &&
+                    ![store isDownloaded:entry] &&
+                    ![[OTDownloads sharedDownloads] isDownloadingItem:entry]) {
+                    [[OTDownloads sharedDownloads] downloadItem:entry progress:nil completion:nil];
+                    downloading++;
+                }
+            }
+            UIViewController *strongPresenter = weakPresenter;
+            NSString *message = added == 1
+                ? @"Añadido a la nueva lista"
+                : [NSString stringWithFormat:@"%ld añadidos a la nueva lista", (long)added];
+            if (downloading > 0) {
+                message = [message stringByAppendingFormat:@" · descargando %ld", (long)downloading];
+            }
+            [OTTheme showToast:message inView:strongPresenter.view];
+            if (completion) {
+                completion(added);
+            }
+        }];
+        [dialog presentFrom:presenter];
+    }]];
+
+    [actions addObject:[OTSheetAction actionWithTitle:@"Cancelar" icon:OTIconClose handler:nil]];
+
+    NSString *title = @"Añadir a lista";
+    NSString *subtitle = selectedItems.count == 1
+        ? (selectedItems[0].title ?: @"")
+        : [NSString stringWithFormat:@"%lu canciones seleccionadas", (unsigned long)selectedItems.count];
+    OTSheetViewController *sheet = [OTSheetViewController sheetWithTitle:title
+                                                                subtitle:subtitle
+                                                                 actions:actions];
+    [sheet presentFrom:presenter];
+}
 
 #pragma mark - Factories
 
