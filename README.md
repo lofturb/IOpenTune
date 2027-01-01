@@ -31,18 +31,21 @@ El `.ipa` se publica en **Releases** y en **Artefactos**.
 `build-…` contiene el IPA verificado: `armv7`, mínimo iOS 9.0, firmado con
 `ldid` (listo para AppSync Unified).
 
-La versión **1.5.0** añade:
-- **Feed personal**: nueva pestaña **Feed** para elegir manualmente una lista
-  de reproducción y generar recomendaciones de canciones del mismo estilo,
-  género o artistas relacionados (radio de YouTube Music y búsquedas por
-  artistas de la lista). La fuente elegida se recuerda y se puede cambiar o
-  actualizar desde la propia pestaña.
-- **Progreso al buscar portadas**: al buscar portadas locales aparece un
-  pequeño círculo con el porcentaje completado y, al terminar, un aviso con el
-  resultado. Las canciones que ya tienen portada (incluidas las recuperadas de
-  caché) se omiten.
-- **Menú de selección más intuitivo**: en el modo de selección múltiple de una
-  lista, el botón muestra tres puntos en lugar del texto «Acciones».
+La versión **1.6.0** amplía la búsqueda de portadas locales con varias
+fuentes en cadena:
+- **iTunes** por canción (incluye reintento en EE. UU. y búsqueda solo por
+  título) y por **álbum** usando los metadatos incrustados en el archivo.
+- **Deezer** por canción y por álbum, sin clave de API.
+- **MusicBrainz + Cover Art Archive** para catálogos menos comerciales.
+- **YouTube Music** como último recurso, usando la portada de la canción
+  encontrada con una coincidencia estricta de título, artista y duración.
+- Se aprovechan mejor los metadatos locales (título, artista y **álbum**) y se
+  rechazan respuestas que no sean imágenes reales antes de guardar la portada.
+
+La versión **1.5.0** añadió el **Feed personal** basado en una lista elegida,
+el círculo con porcentaje de progreso al buscar portadas (omitiendo las que ya
+tienen portada, incluidas las de caché) y el botón de tres puntos en el modo
+de selección múltiple.
 
 La versión **1.4.0** añadió la selección múltiple en listas, las descargas en
 paralelo, la reproducción fiel a la lista original, la corrección de portadas

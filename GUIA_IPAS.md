@@ -22,7 +22,8 @@ IPA ya publicados en GitHub **Releases**:
 
 | Versión | Release | IPA | Tamaño |
 | --- | --- | --- | --- |
-| 1.5.0 (última) | `build-20270101-010215` | `com.lofturb.opentune9_1.5.0.ipa` | 988 175 bytes |
+| 1.6.0 (última) | `build-20270101-011417` | `com.lofturb.opentune9_1.6.0.ipa` | 998 081 bytes |
+| 1.5.0 | `build-20270101-010215` | `com.lofturb.opentune9_1.5.0.ipa` | 988 175 bytes |
 | 1.4.0 | `build-20270101-004530` | `com.lofturb.opentune9_1.4.0.ipa` | 969 540 bytes |
 | 1.3.0 | `build-20270101-000403` | `com.lofturb.opentune9_1.3.0.ipa` | 949 249 bytes |
 | 1.2.0 | `build-20261231-234134` | `com.lofturb.opentune9_1.2.0.ipa` | 930 000 bytes |
@@ -43,6 +44,7 @@ Copias locales en `dist/` (versiones 1.0.0 a 1.0.4) con su SHA-256:
 9D01824D056A87446A892E84A97BC94AE44073C7DCF2471468BEC81A2E79BD10  com.lofturb.opentune9_1.0.4.ipa (514 629)
 DB3DDDFAB2F0946DAA6E5137B3B99CFD2D563454DC4F28D1C2532B3BD36DE96B  com.lofturb.opentune9_1.4.0.ipa (969 540)
 DC6B51759829BF89BC4FAF2AB4D61348A71110EDF665BD6880710D37FA44E7E7  com.lofturb.opentune9_1.5.0.ipa (988 175)
+B792DC4A004A650298E2E96EF961A6983DB9F8CA4912823025B9DA573247F35A  com.lofturb.opentune9_1.6.0.ipa (998 081)
 ```
 
 ### iTube (cliente de YouTube, otro repositorio)
@@ -59,7 +61,7 @@ DC6B51759829BF89BC4FAF2AB4D61348A71110EDF665BD6880710D37FA44E7E7  com.lofturb.op
 
 | App | Bundle ID | Ejecutable | Versión de la app |
 | --- | --- | --- | --- |
-| OpenTune 9 | `com.lofturb.opentune9` | `OpenTune9` | 1.5.0 |
+| OpenTune 9 | `com.lofturb.opentune9` | `OpenTune9` | 1.6.0 |
 | iTube | `com.lofturb.itube` | `iTube` | 1.0.0 |
 
 ## 2. De dónde salen los IPA (GitHub Actions)
