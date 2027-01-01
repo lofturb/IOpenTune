@@ -13,6 +13,7 @@
 #import "OTLocalMedia.h"
 #import "OTDiskBrowserViewController.h"
 #import "OTAddMusicViewController.h"
+#import "OTArtworkLookup.h"
 
 #pragma mark - Cabecera de la lista
 
@@ -424,6 +425,7 @@
 @property (nonatomic, assign) NSInteger filterIndex;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *progressByItemId;
 @property (nonatomic, assign) CGFloat lastHeaderWidth;
+@property (nonatomic, assign) BOOL artworkLookupRunning;
 @end
 
 @implementation OTPlaylistDetailViewController
@@ -912,6 +914,21 @@
             [weakSelf downloadPendingItems];
         }]];
     }
+    NSUInteger localWithoutArt = 0;
+    for (OTItem *item in playlist.items) {
+        if (item.isLocalFile && item.thumbnailURL.length == 0 &&
+            [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+            localWithoutArt++;
+        }
+    }
+    if (localWithoutArt > 0) {
+        NSString *title = localWithoutArt == 1
+            ? @"Buscar portada de la canción local"
+            : [NSString stringWithFormat:@"Buscar portadas de %lu canciones locales", (unsigned long)localWithoutArt];
+        [actions addObject:[OTSheetAction actionWithTitle:title icon:OTIconSearch handler:^{
+            [weakSelf lookupLocalArtwork];
+        }]];
+    }
     OTSheetAction *deleteAction = [OTSheetAction actionWithTitle:@"Eliminar lista" icon:OTIconTrash handler:^{
         [weakSelf confirmDeletePlaylist];
     }];
@@ -999,6 +1016,12 @@
         [[OTPlayer sharedPlayer] addToQueue:item];
         [OTTheme showToast:@"Añadido a la cola" inView:weakSelf.view];
     }]];
+    if (item.isLocalFile && item.thumbnailURL.length == 0 &&
+        [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+        [actions addObject:[OTSheetAction actionWithTitle:@"Buscar portada" icon:OTIconSearch handler:^{
+            [weakSelf lookupArtworkForLocalItem:item];
+        }]];
+    }
     if (!item.isLocalFile) {
         BOOL downloaded = [[OTStore sharedStore] isDownloaded:item];
         BOOL downloading = [[OTDownloads sharedDownloads] isDownloadingItem:item];
@@ -1035,6 +1058,119 @@
                                                                 subtitle:[item displaySubtitle]
                                                                  actions:actions];
     [sheet presentFrom:self];
+}
+
+- (void)lookupLocalArtwork
+{
+    if (self.artworkLookupRunning) {
+        [OTTheme showToast:@"Ya se están buscando portadas…" inView:self.view];
+        return;
+    }
+    OTPlaylist *playlist = [[OTStore sharedStore] playlistWithId:self.playlistId];
+    NSMutableArray<OTItem *> *targets = [NSMutableArray array];
+    NSUInteger localCount = 0;
+    for (OTItem *item in playlist.items) {
+        if (!item.isLocalFile) {
+            continue;
+        }
+        localCount++;
+        if (item.thumbnailURL.length == 0 &&
+            [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+            [targets addObject:item];
+        }
+    }
+    if (localCount == 0) {
+        [OTTheme showToast:@"Esta lista no tiene canciones locales" inView:self.view];
+        return;
+    }
+    if (targets.count == 0) {
+        [OTTheme showToast:@"Las canciones locales ya tienen portada" inView:self.view];
+        return;
+    }
+    self.artworkLookupRunning = YES;
+    NSString *message = targets.count == 1
+        ? @"Buscando la portada de la canción local…"
+        : [NSString stringWithFormat:@"Buscando portadas de %lu canciones locales…", (unsigned long)targets.count];
+    [OTTheme showToast:message inView:self.view];
+    [self processArtworkTargets:targets index:0 found:0];
+}
+
+- (void)lookupArtworkForLocalItem:(OTItem *)item
+{
+    if (self.artworkLookupRunning) {
+        [OTTheme showToast:@"Ya se están buscando portadas…" inView:self.view];
+        return;
+    }
+    if (!item.isLocalFile) {
+        return;
+    }
+    self.artworkLookupRunning = YES;
+    [OTTheme showToast:@"Buscando la portada…" inView:self.view];
+    [self processArtworkTargets:@[item] index:0 found:0];
+}
+
+- (void)processArtworkTargets:(NSArray<OTItem *> *)targets index:(NSInteger)index found:(NSInteger)found
+{
+    if (index >= (NSInteger)targets.count) {
+        self.artworkLookupRunning = NO;
+        OTPlaylist *playlist = [[OTStore sharedStore] playlistWithId:self.playlistId];
+        if (playlist) {
+            self.playlist = playlist;
+        }
+        [self applyFiltersAndReload];
+        NSString *message;
+        if (found == 0) {
+            message = @"No se encontraron portadas para las canciones locales";
+        } else if (targets.count == 1) {
+            message = @"Portada asignada";
+        } else {
+            message = [NSString stringWithFormat:@"Portadas encontradas: %ld de %lu",
+                       (long)found, (unsigned long)targets.count];
+        }
+        [OTTheme showToast:message inView:self.view];
+        return;
+    }
+    OTItem *item = targets[index];
+    __weak typeof(self) weakSelf = self;
+    [OTArtworkLookup lookupArtworkForItem:item completion:^(NSString *artworkURLString,
+                                                            NSString *matchedTitle,
+                                                            NSString *matchedArtist,
+                                                            NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) {
+                return;
+            }
+            NSInteger newFound = found;
+            if (artworkURLString.length > 0) {
+                OTPlaylist *playlist = [[OTStore sharedStore] playlistWithId:strongSelf.playlistId];
+                for (OTItem *stored in playlist.items) {
+                    if (stored.isLocalFile &&
+                        ((stored.itemId.length > 0 && [stored.itemId isEqualToString:item.itemId]) ||
+                         (stored.localPath.length > 0 && [stored.localPath isEqualToString:item.localPath]))) {
+                        stored.thumbnailURL = artworkURLString;
+                        if (stored.title.length == 0 ||
+                            [stored.title caseInsensitiveCompare:[[stored.localPath lastPathComponent] stringByDeletingPathExtension]] == NSOrderedSame) {
+                            if (matchedTitle.length > 0) {
+                                stored.title = matchedTitle;
+                            }
+                        }
+                        if (([stored.artistsText length] == 0 ||
+                             [stored.artistsText caseInsensitiveCompare:@"Archivo local"] == NSOrderedSame) &&
+                            matchedArtist.length > 0) {
+                            stored.artistsText = matchedArtist;
+                            stored.subtitle = matchedArtist;
+                        }
+                        [[OTStore sharedStore] savePlaylist:playlist];
+                        strongSelf.playlist = playlist;
+                        break;
+                    }
+                }
+                newFound++;
+            }
+            [strongSelf processArtworkTargets:targets index:index + 1 found:newFound];
+        });
+    }];
 }
 
 - (void)downloadSingleItem:(OTItem *)item

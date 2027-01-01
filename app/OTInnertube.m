@@ -162,6 +162,7 @@ static NSDictionary *OTAndroidMusicClient(void)
 
 @interface OTInnertube ()
 @property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic, strong) NSURLSession *streamSession;
 @property (nonatomic, assign) BOOL visitorDataRefreshed;
 // Solo para la resolucion de streaming: si la sesion guardada falla,
 // se prueba una vez como anonimo sin borrar la cookie del usuario.
@@ -190,6 +191,20 @@ static NSDictionary *OTAndroidMusicClient(void)
         config.HTTPMaximumConnectionsPerHost = 5;
         config.HTTPAdditionalHeaders = @{@"Accept-Language": @"es-ES,es;q=0.9,en;q=0.7"};
         _session = [NSURLSession sessionWithConfiguration:config];
+
+        // El flujo de reproduccion (pedir visitante y /player) usa una sesion
+        // sin cookies compartidas ni cache: asi el visitante anonimo no se
+        // mezcla con cookies viejas de YouTube Music y cada renovacion es real.
+        NSURLSessionConfiguration *streamConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        streamConfig.timeoutIntervalForRequest = 15.0;
+        streamConfig.timeoutIntervalForResource = 30.0;
+        streamConfig.HTTPMaximumConnectionsPerHost = 4;
+        streamConfig.HTTPShouldSetCookies = NO;
+        streamConfig.HTTPCookieStorage = nil;
+        streamConfig.URLCache = nil;
+        streamConfig.requestCachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
+        streamConfig.HTTPAdditionalHeaders = @{@"Accept-Language": @"es-ES,es;q=0.9,en;q=0.7"};
+        _streamSession = [NSURLSession sessionWithConfiguration:streamConfig];
 
         NSLocale *locale = [NSLocale currentLocale];
         NSString *language = [locale objectForKey:NSLocaleLanguageCode] ?: @"es";
@@ -381,7 +396,8 @@ static NSDictionary *OTAndroidMusicClient(void)
         return;
     }
 
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request
+    NSURLSession *session = [endpoint isEqualToString:@"player"] ? self.streamSession : self.session;
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:request
                                                 completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) {
@@ -790,41 +806,67 @@ static NSDictionary *OTAndroidMusicClient(void)
 - (void)refreshVisitorDataWithCompletion:(void (^)(NSString *visitorData))completion
 {
     // YouTube liga el visitante a la sesion: un visitorData viejo (o inventado)
-    // hace que /player responda LOGIN_REQUIRED aunque el cliente sea correcto.
-    // Se pide uno nuevo a la pagina de YouTube Music, que no pasa por Innertube.
+    // hace que /player responda LOGIN_REQUIRED/anti-bot aunque el cliente sea
+    // correcto. Se pide uno nuevo a la pagina de YouTube con una URL sin cache,
+    // en la sesion de streaming sin cookies, y se prueba YouTube Music y luego
+    // www.youtube.com si la primera pagina no lo incluye.
     if (completion == nil) {
         return;
     }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:
-                                   [NSURL URLWithString:@"https://music.youtube.com/"]];
-    request.timeoutInterval = 15.0;
-    [request setValue:OTUserAgentVisionOS forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"es-ES,es;q=0.9,en;q=0.7" forHTTPHeaderField:@"Accept-Language"];
-
+    long long stamp = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
+    NSArray<NSString *> *urls = @[
+        [NSString stringWithFormat:@"https://music.youtube.com/?c=%lld", stamp],
+        [NSString stringWithFormat:@"https://www.youtube.com/?c=%lld", stamp]
+    ];
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request
-                                                completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSString *visitor = nil;
-        if (data.length > 0) {
-            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-            if (html.length == 0) {
-                html = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
-            }
-            visitor = [weakSelf visitorDataFromHTML:html];
+    __block void (^tryNext)(NSUInteger) = nil;
+    tryNext = ^(NSUInteger index) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-            if (visitor.length > 0) {
-                strongSelf.visitorData = visitor;
-                strongSelf.visitorDataRefreshed = YES;
-            }
-            completion(visitor);
-        });
-    }];
-    [task resume];
+        if (index >= urls.count) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil);
+            });
+            return;
+        }
+        NSURL *url = [NSURL URLWithString:urls[index]];
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+                                                               cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData
+                                                           timeoutInterval: 15.0];
+        [request setValue:OTUserAgentVisionOS forHTTPHeaderField:@"User-Agent"];
+        [request setValue:@"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        forHTTPHeaderField:@"Accept"];
+        [request setValue:@"es-ES,es;q=0.9,en;q=0.7" forHTTPHeaderField:@"Accept-Language"];
+        [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
+        NSURLSessionDataTask *task = [strongSelf.streamSession dataTaskWithRequest:request
+            completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                NSString *visitor = nil;
+                if (data.length > 0) {
+                    NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                    if (html.length == 0) {
+                        html = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+                    }
+                    visitor = [strongSelf visitorDataFromHTML:html];
+                }
+                if (visitor.length > 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) finalSelf = weakSelf;
+                        if (!finalSelf) {
+                            return;
+                        }
+                        finalSelf.visitorData = visitor;
+                        finalSelf.visitorDataRefreshed = YES;
+                        completion(visitor);
+                    });
+                } else {
+                    tryNext(index + 1);
+                }
+            }];
+        [task resume];
+    };
+    tryNext(0);
 }
 
 - (void)beginStreamResolutionForVideo:(NSString *)videoId
@@ -886,6 +928,9 @@ static NSDictionary *OTAndroidMusicClient(void)
     body[@"videoId"] = videoId;
     body[@"contentCheckOk"] = @YES;
     body[@"racyCheckOk"] = @YES;
+    body[@"playbackContext"] = @{@"contentPlaybackContext": @{
+        @"html5Preference": @"HTML5_PREF_WANTS"
+    }};
 
     __weak typeof(self) weakSelf = self;
     [self postEndpoint:@"player" body:body client:client completion:^(NSDictionary *json, NSError *error) {
@@ -932,8 +977,11 @@ static NSDictionary *OTAndroidMusicClient(void)
             // motivo anti-bot en lugar de LOGIN_REQUIRED.
             BOOL botCheck = NO;
             for (NSString *needle in @[@"not a bot", @"no eres un robot", @"no soy un robot",
-                                        @"confirm you", @"confirma que"]) {
-                if ([reason rangeOfString:needle options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                                        @"confirm you", @"confirma que", @"anti-bot", @"anti bot",
+                                        @"unusual traffic", @"tráfico inusual", @"trafico inusual",
+                                        @"robot", @"inicia sesión", @"sign in to confirm",
+                                        @"protección anti", @"proteccion anti", @"bloquead"]) {
+                if ([reason rangeOfString:needle options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound) {
                     botCheck = YES;
                     break;
                 }

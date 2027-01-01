@@ -18,6 +18,7 @@
 + (NSUInteger)countAudioFilesInDirectory:(NSString *)directory
                                  maxSize:(unsigned long long *)outSize;
 + (OTItem *)itemForPath:(NSString *)path;
++ (NSString *)saveLookupArtworkData:(NSData *)data forPath:(NSString *)path;
 + (void)loadItemsForPaths:(NSArray<NSString *> *)paths
                completion:(void (^)(NSArray<OTItem *> *items))completion;
 + (void)durationForPath:(NSString *)path

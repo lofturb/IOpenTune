@@ -86,7 +86,7 @@
 
 #pragma mark - Reproductor
 
-@interface OTPlayerViewController () <UITableViewDataSource, UITableViewDelegate>
+@interface OTPlayerViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 
 @property (nonatomic, strong) OTImageView *backgroundView;
 @property (nonatomic, strong) UIView *shadeView;
@@ -132,6 +132,9 @@
 @property (nonatomic, strong) UIView *queuePanel;
 @property (nonatomic, strong) UITableView *queueTable;
 @property (nonatomic, strong) UILabel *queueSubtitleLabel;
+@property (nonatomic, strong) UITextField *queueSearchField;
+@property (nonatomic, copy) NSString *queueSearchQuery;
+@property (nonatomic, strong) NSArray<NSNumber *> *queueFilteredIndices;
 
 @property (nonatomic, assign) BOOL draggingSlider;
 @property (nonatomic, assign) BOOL queuePanelVisible;
@@ -177,6 +180,8 @@
     [center addObserver:self selector:@selector(queueChanged) name:OTPlayerQueueDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(playerError:) name:OTPlayerErrorNotification object:nil];
     [center addObserver:self selector:@selector(routeChanged) name:AVAudioSessionRouteChangeNotification object:nil];
+    [center addObserver:self selector:@selector(queueKeyboardWillChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    [center addObserver:self selector:@selector(queueKeyboardWillChange:) name:UIKeyboardWillHideNotification object:nil];
 }
 
 #pragma mark - Construccion
@@ -414,9 +419,36 @@
     self.queueTable.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.queueTable.rowHeight = 72.0;
     self.queueTable.contentInset = UIEdgeInsetsMake(0, 0, 24, 0);
+    self.queueTable.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 24, 0);
+    self.queueTable.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.queueTable.tag = 20;
     [self.queueTable registerClass:[OTItemCell class] forCellReuseIdentifier:@"OTQueueCell"];
     [self.queuePanel addSubview:self.queueTable];
+
+    self.queueSearchField = [[UITextField alloc] initWithFrame:CGRectZero];
+    self.queueSearchField.backgroundColor = [OTTheme surfaceHigh];
+    self.queueSearchField.layer.cornerRadius = 18.0;
+    self.queueSearchField.clipsToBounds = YES;
+    self.queueSearchField.font = [OTTheme bodyMedium];
+    self.queueSearchField.textColor = [OTTheme text];
+    self.queueSearchField.tintColor = [OTTheme primary];
+    self.queueSearchField.attributedPlaceholder =
+        [[NSAttributedString alloc] initWithString:@"Buscar en la cola"
+                                        attributes:@{NSForegroundColorAttributeName: [OTTheme outline]}];
+    self.queueSearchField.returnKeyType = UIReturnKeySearch;
+    self.queueSearchField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.queueSearchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.queueSearchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    self.queueSearchField.delegate = self;
+    [self.queueSearchField addTarget:self action:@selector(queueSearchChanged:)
+                    forControlEvents:UIControlEventEditingChanged];
+    UIImageView *searchIcon = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 44.0, 36.0)];
+    searchIcon.image = [OTTheme icon:OTIconSearch size:18];
+    searchIcon.tintColor = [OTTheme secondaryText];
+    searchIcon.contentMode = UIViewContentModeCenter;
+    self.queueSearchField.leftView = searchIcon;
+    self.queueSearchField.leftViewMode = UITextFieldViewModeAlways;
+    [self.queuePanel addSubview:self.queueSearchField];
 }
 
 #pragma mark - Layout
@@ -505,10 +537,11 @@
     queueTitle.frame = CGRectMake(24.0, 24.0, width - 180.0, 36.0);
     UIView *queueClose = [self.queuePanel viewWithTag:11];
     queueClose.frame = CGRectMake(width - 56.0, 22.0, 44.0, 44.0);
-    self.queueSubtitleLabel.frame = CGRectMake(24.0, 60.0, width - 160.0, 20.0);
+    self.queueSubtitleLabel.frame = CGRectMake(24.0, 58.0, width - 160.0, 20.0);
     UIView *queueClear = [self.queuePanel viewWithTag:13];
-    queueClear.frame = CGRectMake(width - 116.0, 54.0, 92.0, 32.0);
-    self.queueTable.frame = CGRectMake(0, 90.0, width, panelFrame.size.height - 90.0);
+    queueClear.frame = CGRectMake(width - 116.0, 52.0, 92.0, 32.0);
+    self.queueSearchField.frame = CGRectMake(16.0, 84.0, width - 32.0, 36.0);
+    self.queueTable.frame = CGRectMake(0, 128.0, width, MAX(0.0, panelFrame.size.height - 128.0));
 }
 
 #pragma mark - Estado
@@ -549,6 +582,7 @@
         [self loadLyrics];
     }
     if (self.queuePanelVisible) {
+        [self updateQueueFilter];
         [self.queueTable reloadData];
         [self updateQueueSubtitle];
     }
@@ -681,9 +715,29 @@
 - (void)queueChanged
 {
     if (self.queuePanelVisible) {
+        [self updateQueueFilter];
         [self.queueTable reloadData];
         [self updateQueueSubtitle];
     }
+}
+
+- (void)queueKeyboardWillChange:(NSNotification *)notification
+{
+    if (!self.queuePanelVisible) {
+        return;
+    }
+    CGFloat overlap = 0.0;
+    if (![notification.name isEqualToString:UIKeyboardWillHideNotification]) {
+        CGRect keyboard = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        keyboard = [self.view convertRect:keyboard fromView:nil];
+        overlap = MAX(0.0, self.view.bounds.size.height - CGRectGetMinY(keyboard));
+    }
+    UIEdgeInsets inset = UIEdgeInsetsMake(0, 0, 24.0 + overlap, 0);
+    NSTimeInterval duration = [notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+    [UIView animateWithDuration:(duration > 0 ? duration : 0.2) animations:^{
+        self.queueTable.contentInset = inset;
+        self.queueTable.scrollIndicatorInsets = inset;
+    }];
 }
 
 - (void)routeChanged
@@ -1153,6 +1207,9 @@
     self.lyricsPanelVisible = NO;
     self.lyricsPanel.hidden = YES;
     self.queuePanelVisible = YES;
+    self.queueSearchQuery = @"";
+    self.queueSearchField.text = @"";
+    [self updateQueueFilter];
     [self updateQueueSubtitle];
     [self.queueTable reloadData];
     [self presentPanel:self.queuePanel];
@@ -1164,26 +1221,97 @@
         return;
     }
     self.queuePanelVisible = NO;
+    [self.queueSearchField resignFirstResponder];
+    self.queueSearchField.text = @"";
+    self.queueSearchQuery = @"";
+    self.queueFilteredIndices = nil;
+    UIEdgeInsets inset = UIEdgeInsetsMake(0, 0, 24.0, 0);
+    self.queueTable.contentInset = inset;
+    self.queueTable.scrollIndicatorInsets = inset;
     [self dismissPanel:self.queuePanel];
+}
+
+- (void)queueSearchChanged:(UITextField *)textField
+{
+    self.queueSearchQuery = textField.text ?: @"";
+    [self updateQueueFilter];
+    [self.queueTable reloadData];
+    [self updateQueueSubtitle];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField
+{
+    [textField resignFirstResponder];
+    return YES;
+}
+
+- (void)updateQueueFilter
+{
+    NSArray<OTItem *> *queue = [OTPlayer sharedPlayer].queue ?: @[];
+    NSString *query = [self.queueSearchQuery stringByTrimmingCharactersInSet:
+                       [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSMutableArray<NSNumber *> *indices = [NSMutableArray array];
+    if (query.length == 0) {
+        for (NSUInteger i = 0; i < queue.count; i++) {
+            [indices addObject:@(i)];
+        }
+    } else {
+        NSStringCompareOptions options = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
+        for (NSUInteger i = 0; i < queue.count; i++) {
+            OTItem *item = queue[i];
+            NSMutableString *haystack = [NSMutableString string];
+            if (item.title) [haystack appendFormat:@"%@ ", item.title];
+            if (item.artistsText) [haystack appendFormat:@"%@ ", item.artistsText];
+            if (item.albumText) [haystack appendFormat:@"%@ ", item.albumText];
+            if (item.subtitle) [haystack appendFormat:@"%@ ", item.subtitle];
+            if ([haystack rangeOfString:query options:options].location != NSNotFound) {
+                [indices addObject:@(i)];
+            }
+        }
+    }
+    self.queueFilteredIndices = indices;
+
+    if (indices.count == 0 && queue.count > 0 && query.length > 0) {
+        UILabel *empty = [[UILabel alloc] initWithFrame:self.queueTable.bounds];
+        empty.text = @"No hay canciones que coincidan";
+        empty.textColor = [OTTheme outline];
+        empty.font = [OTTheme bodyMedium];
+        empty.textAlignment = NSTextAlignmentCenter;
+        self.queueTable.backgroundView = empty;
+    } else {
+        self.queueTable.backgroundView = nil;
+    }
 }
 
 - (void)updateQueueSubtitle
 {
-    NSUInteger count = [OTPlayer sharedPlayer].queue.count;
-    self.queueSubtitleLabel.text = [NSString stringWithFormat:@"%lu %@", (unsigned long)count,
-                                    count == 1 ? @"canción" : @"canciones"];
+    NSUInteger total = [OTPlayer sharedPlayer].queue.count;
+    NSString *query = [self.queueSearchQuery stringByTrimmingCharactersInSet:
+                       [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (query.length > 0) {
+        self.queueSubtitleLabel.text = [NSString stringWithFormat:@"%lu de %lu %@",
+                                        (unsigned long)self.queueFilteredIndices.count,
+                                        (unsigned long)total,
+                                        total == 1 ? @"canción" : @"canciones"];
+    } else {
+        self.queueSubtitleLabel.text = [NSString stringWithFormat:@"%lu %@", (unsigned long)total,
+                                        total == 1 ? @"canción" : @"canciones"];
+    }
 }
 
 - (void)clearQueue
 {
+    self.queueSearchQuery = @"";
+    self.queueSearchField.text = @"";
     [[OTPlayer sharedPlayer] clearQueue];
+    [self updateQueueFilter];
     [self.queueTable reloadData];
     [self updateQueueSubtitle];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return [OTPlayer sharedPlayer].queue.count;
+    return (NSInteger)self.queueFilteredIndices.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
@@ -1195,20 +1323,31 @@
 {
     OTItemCell *cell = [tableView dequeueReusableCellWithIdentifier:@"OTQueueCell" forIndexPath:indexPath];
     NSArray *queue = [OTPlayer sharedPlayer].queue;
-    OTItem *item = queue[indexPath.row];
+    if (indexPath.row >= (NSInteger)self.queueFilteredIndices.count) {
+        return cell;
+    }
+    NSInteger originalIndex = [self.queueFilteredIndices[indexPath.row] integerValue];
+    if (originalIndex >= (NSInteger)queue.count) {
+        return cell;
+    }
+    OTItem *item = queue[originalIndex];
     [cell configureWithItem:item index:0 showsArtwork:YES];
     cell.moreButton.hidden = YES;
-    [cell setCurrentTrack:(indexPath.row == [OTPlayer sharedPlayer].index)];
+    [cell setCurrentTrack:(originalIndex == [OTPlayer sharedPlayer].index)];
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row >= (NSInteger)self.queueFilteredIndices.count) {
+        return;
+    }
+    NSInteger originalIndex = [self.queueFilteredIndices[indexPath.row] integerValue];
     OTPlayer *player = [OTPlayer sharedPlayer];
     NSArray *queue = player.queue;
-    if (indexPath.row < (NSInteger)queue.count) {
-        [player setQueue:queue startIndex:indexPath.row];
+    if (originalIndex >= 0 && originalIndex < (NSInteger)queue.count) {
+        [player setQueue:queue startIndex:originalIndex];
         [self hideQueue];
     }
 }
@@ -1221,7 +1360,12 @@
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath
 {
     if (editingStyle == UITableViewCellEditingStyleDelete) {
-        [[OTPlayer sharedPlayer] removeFromQueueAtIndex:indexPath.row];
+        if (indexPath.row >= (NSInteger)self.queueFilteredIndices.count) {
+            return;
+        }
+        NSInteger originalIndex = [self.queueFilteredIndices[indexPath.row] integerValue];
+        [[OTPlayer sharedPlayer] removeFromQueueAtIndex:originalIndex];
+        [self updateQueueFilter];
         [tableView reloadData];
         [self updateQueueSubtitle];
     }

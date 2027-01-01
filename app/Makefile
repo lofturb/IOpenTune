@@ -40,6 +40,7 @@ OpenTune9_FILES = \
 	OTPlayerViewController.m \
 	OTSettingsViewController.m \
 	OTLocalMedia.m \
+	OTArtworkLookup.m \
 	OTDiskBrowserViewController.m \
 	OTNewPlaylistViewController.m \
 	OTPlaylistDetailViewController.m \

@@ -202,6 +202,26 @@ static NSString *OTLocalSHA1(NSString *string)
     return [[NSURL fileURLWithPath:artPath] absoluteString];
 }
 
++ (NSString *)saveLookupArtworkData:(NSData *)data forPath:(NSString *)path
+{
+    if (data.length == 0 || path.length == 0) {
+        return nil;
+    }
+    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+    NSString *caches = paths.count > 0 ? paths[0] : NSTemporaryDirectory();
+    NSString *directory = [caches stringByAppendingPathComponent:@"PortadasLocales"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:directory
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    NSString *name = [NSString stringWithFormat:@"%@-lookup.img", OTLocalSHA1(path)];
+    NSString *artPath = [directory stringByAppendingPathComponent:name];
+    if (![data writeToFile:artPath atomically:YES]) {
+        return nil;
+    }
+    return [[NSURL fileURLWithPath:artPath] absoluteString];
+}
+
 + (OTItem *)itemForPath:(NSString *)path
 {
     if (path.length == 0) {
