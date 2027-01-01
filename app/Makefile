@@ -36,6 +36,7 @@ OpenTune9_FILES = \
 	OTSearchViewController.m \
 	OTLibraryViewController.m \
 	OTMoodViewController.m \
+	OTPersonalFeedViewController.m \
 	OTCollectionViewController.m \
 	OTPlayerViewController.m \
 	OTSettingsViewController.m \

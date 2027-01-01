@@ -10,6 +10,7 @@
 #import "OTHomeViewController.h"
 #import "OTSearchViewController.h"
 #import "OTMoodViewController.h"
+#import "OTPersonalFeedViewController.h"
 #import "OTLibraryViewController.h"
 #import "OTPlayerViewController.h"
 
@@ -161,12 +162,13 @@ CGFloat OTBottomInset(void)
 - (void)buildTabs
 {
     OTHomeViewController *home = [[OTHomeViewController alloc] init];
+    OTPersonalFeedViewController *feed = [[OTPersonalFeedViewController alloc] init];
     OTSearchViewController *search = [[OTSearchViewController alloc] init];
     OTMoodViewController *mood = [[OTMoodViewController alloc] init];
     OTLibraryViewController *library = [[OTLibraryViewController alloc] init];
 
     NSMutableArray *navs = [NSMutableArray array];
-    for (UIViewController *controller in @[home, search, mood, library]) {
+    for (UIViewController *controller in @[home, feed, search, mood, library]) {
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
         [nav setNavigationBarHidden:YES animated:NO];
         nav.view.backgroundColor = [OTTheme background];
@@ -189,10 +191,10 @@ CGFloat OTBottomInset(void)
     self.barView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
     [self.view addSubview:self.barView];
 
-    NSArray *titles = @[@"Inicio", @"Buscar", @"Ánimos", @"Biblioteca"];
-    NSArray *icons = @[@(OTIconHome), @(OTIconSearch), @(OTIconMood), @(OTIconLibrary)];
+    NSArray *titles = @[@"Inicio", @"Feed", @"Buscar", @"Ánimos", @"Biblioteca"];
+    NSArray *icons = @[@(OTIconHome), @(OTIconTrending), @(OTIconSearch), @(OTIconMood), @(OTIconLibrary)];
     NSMutableArray *buttons = [NSMutableArray array];
-    for (NSInteger i = 0; i < 4; i++) {
+    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
         OTTabButton *button = [[OTTabButton alloc] initWithIcon:[icons[i] integerValue] title:titles[i]];
         button.tag = i;
         [button addTarget:self action:@selector(handleTabTap:) forControlEvents:UIControlEventTouchUpInside];

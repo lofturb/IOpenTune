@@ -170,7 +170,7 @@
 {
     UIViewController *parent = self.navigationController.parentViewController;
     if ([parent isKindOfClass:[OTRootViewController class]]) {
-        [(OTRootViewController *)parent selectTab:3];
+        [(OTRootViewController *)parent selectTab:4];
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:OTLibrarySelectTabNotification
                                                         object:nil

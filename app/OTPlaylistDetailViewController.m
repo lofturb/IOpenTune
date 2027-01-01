@@ -15,6 +15,9 @@
 #import "OTAddMusicViewController.h"
 #import "OTArtworkLookup.h"
 
+#import <QuartzCore/QuartzCore.h>
+#import <math.h>
+
 #pragma mark - Cabecera de la lista
 
 @interface OTPlaylistHeaderView : UIView
@@ -447,6 +450,109 @@
 
 @end
 
+#pragma mark - Progreso de portadas
+
+@interface OTArtworkProgressView : UIView
+@property (nonatomic, strong) CAShapeLayer *trackLayer;
+@property (nonatomic, strong) CAShapeLayer *progressLayer;
+@property (nonatomic, strong) UILabel *percentLabel;
+@property (nonatomic, assign) CGFloat progress;
+- (void)setProgress:(CGFloat)progress animated:(BOOL)animated;
+@end
+
+@implementation OTArtworkProgressView
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [OTTheme surfaceHigh];
+        self.layer.cornerRadius = frame.size.width / 2.0;
+        self.layer.borderWidth = 1.0;
+        self.layer.borderColor = [OTTheme cardBorder].CGColor;
+        self.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.layer.shadowOpacity = 0.30;
+        self.layer.shadowRadius = 8.0;
+        self.layer.shadowOffset = CGSizeMake(0, 3);
+
+        _trackLayer = [CAShapeLayer layer];
+        _trackLayer.fillColor = [UIColor clearColor].CGColor;
+        _trackLayer.strokeColor = [OTTheme surfaceHighest].CGColor;
+        _trackLayer.lineWidth = 4.0;
+        [self.layer addSublayer:_trackLayer];
+
+        _progressLayer = [CAShapeLayer layer];
+        _progressLayer.fillColor = [UIColor clearColor].CGColor;
+        _progressLayer.strokeColor = [OTTheme primary].CGColor;
+        _progressLayer.lineWidth = 4.0;
+        _progressLayer.lineCap = kCALineCapRound;
+        _progressLayer.strokeStart = 0.0;
+        _progressLayer.strokeEnd = 0.0;
+        [self.layer addSublayer:_progressLayer];
+
+        _percentLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _percentLabel.font = [OTTheme font:12.0 weight:UIFontWeightBold];
+        _percentLabel.textColor = [OTTheme text];
+        _percentLabel.textAlignment = NSTextAlignmentCenter;
+        _percentLabel.text = @"0%";
+        [self addSubview:_percentLabel];
+    }
+    return self;
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
+    CGFloat radius = (side - 12.0) / 2.0;
+    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(CGRectGetMidX(self.bounds),
+                                                                           CGRectGetMidY(self.bounds))
+                                                         radius:radius
+                                                     startAngle:-M_PI_2
+                                                       endAngle:3.0 * M_PI_2
+                                                      clockwise:YES];
+    self.trackLayer.frame = self.bounds;
+    self.trackLayer.path = path.CGPath;
+    self.progressLayer.frame = self.bounds;
+    self.progressLayer.path = path.CGPath;
+    self.percentLabel.frame = self.bounds;
+}
+
+- (void)setProgress:(CGFloat)progress animated:(BOOL)animated
+{
+    CGFloat clamped = MAX(0.0, MIN(1.0, progress));
+    self.progress = clamped;
+    self.percentLabel.text = [NSString stringWithFormat:@"%ld%%",
+                              (long)llround(clamped * 100.0)];
+    [self.progressLayer removeAnimationForKey:@"ot.spin"];
+    if (clamped <= 0.001) {
+        // Mientras no hay ningun tramo completado, un arco gira como indicador
+        // de carga; en cuanto llega el primer resultado pasa a ser un anillo
+        // de progreso con su porcentaje.
+        self.progressLayer.strokeEnd = 0.24;
+        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        spin.fromValue = @(0.0);
+        spin.toValue = @(2.0 * M_PI);
+        spin.duration = 1.1;
+        spin.repeatCount = HUGE_VALF;
+        [self.progressLayer addAnimation:spin forKey:@"ot.spin"];
+        return;
+    }
+    CGFloat previous = self.progressLayer.presentationLayer ?
+        ((CAShapeLayer *)self.progressLayer.presentationLayer).strokeEnd : 0.0;
+    self.progressLayer.strokeEnd = clamped;
+    if (animated) {
+        CABasicAnimation *ring = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+        ring.fromValue = @(previous);
+        ring.toValue = @(clamped);
+        ring.duration = 0.22;
+        ring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [self.progressLayer addAnimation:ring forKey:@"ot.progress"];
+    }
+}
+
+@end
+
 #pragma mark - Controlador
 
 @interface OTPlaylistDetailViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
@@ -470,6 +576,7 @@
 @property (nonatomic, assign) BOOL selectionMode;
 @property (nonatomic, strong) NSMutableIndexSet *selectedIndices;
 @property (nonatomic, strong) UIButton *selectionActionButton;
+@property (nonatomic, strong) OTArtworkProgressView *artworkProgressView;
 @end
 
 @implementation OTPlaylistDetailViewController
@@ -566,10 +673,11 @@
 
     self.selectionActionButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.selectionActionButton.backgroundColor = [OTTheme primary];
-    self.selectionActionButton.layer.cornerRadius = 18.0;
-    self.selectionActionButton.titleLabel.font = [OTTheme labelLarge];
-    [self.selectionActionButton setTitle:@"Acciones" forState:UIControlStateNormal];
-    [self.selectionActionButton setTitleColor:[OTTheme onPrimary] forState:UIControlStateNormal];
+    self.selectionActionButton.layer.cornerRadius = 20.0;
+    [self.selectionActionButton setImage:[OTTheme icon:OTIconMoreHoriz size:24 weight:2.2]
+                                forState:UIControlStateNormal];
+    self.selectionActionButton.tintColor = [OTTheme onPrimary];
+    self.selectionActionButton.accessibilityLabel = @"Acciones de la selección";
     [self.selectionActionButton addTarget:self action:@selector(showSelectionActions)
                          forControlEvents:UIControlEventTouchUpInside];
     self.selectionActionButton.hidden = YES;
@@ -592,6 +700,10 @@
     longPress.allowableMovement = 14.0;
     [self.tableView addGestureRecognizer:longPress];
     [self.view addSubview:self.tableView];
+
+    self.artworkProgressView = [[OTArtworkProgressView alloc] initWithFrame:CGRectMake(0, 0, 54.0, 54.0)];
+    self.artworkProgressView.hidden = YES;
+    [self.view addSubview:self.artworkProgressView];
 
     self.headerView = [[OTPlaylistHeaderView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 486.0)];
     [self.headerView.playButton addTarget:self action:@selector(playAll) forControlEvents:UIControlEventTouchUpInside];
@@ -622,8 +734,10 @@
     self.backButton.frame = CGRectMake(4.0, top + 6.0, 44.0, 44.0);
     self.titleLabel.frame = CGRectMake(56.0, top + 6.0, width - 112.0, 44.0);
     self.moreButton.frame = CGRectMake(width - 48.0, top + 6.0, 44.0, 44.0);
-    self.selectionActionButton.frame = CGRectMake(width - 116.0, top + 12.0, 100.0, 36.0);
+    self.selectionActionButton.frame = CGRectMake(width - 52.0, top + 8.0, 40.0, 40.0);
     self.tableView.frame = CGRectMake(0, top + 56.0, width, height - top - 56.0);
+    self.artworkProgressView.frame = CGRectMake(width - 16.0 - 54.0, top + 64.0, 54.0, 54.0);
+    [self.view bringSubviewToFront:self.artworkProgressView];
     [self layoutHeaderForWidth:width];
     [self updateBottomInset];
 }
@@ -658,13 +772,53 @@
     if (!self.playlist) {
         return;
     }
+    if ([self adoptExistingArtworkForPlaylist:self.playlist]) {
+        [[OTStore sharedStore] savePlaylist:self.playlist];
+    }
     [self applyFiltersAndReload];
 }
 
 - (void)handleLibraryChange
 {
     self.playlist = [[OTStore sharedStore] playlistWithId:self.playlistId];
+    if (self.playlist && [self adoptExistingArtworkForPlaylist:self.playlist]) {
+        [[OTStore sharedStore] savePlaylist:self.playlist];
+    }
     [self applyFiltersAndReload];
+}
+
+- (BOOL)hasArtworkForItem:(OTItem *)item
+{
+    if (!item) {
+        return NO;
+    }
+    if (item.thumbnailURL.length > 0) {
+        return YES;
+    }
+    if (item.isLocalFile && item.localPath.length > 0) {
+        NSString *lookupPath = [OTLocalMedia lookupArtworkPathForPath:item.localPath];
+        return lookupPath.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:lookupPath];
+    }
+    return NO;
+}
+
+- (BOOL)adoptExistingArtworkForPlaylist:(OTPlaylist *)playlist
+{
+    BOOL changed = NO;
+    for (OTItem *item in playlist.items) {
+        if (!item.isLocalFile || item.thumbnailURL.length > 0 || item.localPath.length == 0) {
+            continue;
+        }
+        if (![[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
+            continue;
+        }
+        NSString *lookupPath = [OTLocalMedia lookupArtworkPathForPath:item.localPath];
+        if (lookupPath.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:lookupPath]) {
+            item.thumbnailURL = [[NSURL fileURLWithPath:lookupPath] absoluteString];
+            changed = YES;
+        }
+    }
+    return changed;
 }
 
 - (void)applyFiltersAndReload
@@ -1064,7 +1218,7 @@
     }
     NSUInteger localWithoutArt = 0;
     for (OTItem *item in playlist.items) {
-        if (item.isLocalFile && item.thumbnailURL.length == 0 &&
+        if (item.isLocalFile && ![self hasArtworkForItem:item] &&
             [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
             localWithoutArt++;
         }
@@ -1165,7 +1319,7 @@
         [[OTPlayer sharedPlayer] addToQueue:item];
         [OTTheme showToast:@"Añadido a la cola" inView:weakSelf.view];
     }]];
-    if (item.isLocalFile && item.thumbnailURL.length == 0 &&
+    if (item.isLocalFile && ![self hasArtworkForItem:item] &&
         [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
         [actions addObject:[OTSheetAction actionWithTitle:@"Buscar portada" icon:OTIconSearch handler:^{
             [weakSelf lookupArtworkForLocalItem:item];
@@ -1216,6 +1370,10 @@
         return;
     }
     OTPlaylist *playlist = [[OTStore sharedStore] playlistWithId:self.playlistId];
+    if (playlist && [self adoptExistingArtworkForPlaylist:playlist]) {
+        [[OTStore sharedStore] savePlaylist:playlist];
+        self.playlist = playlist;
+    }
     NSMutableArray<OTItem *> *targets = [NSMutableArray array];
     NSUInteger localCount = 0;
     for (OTItem *item in playlist.items) {
@@ -1223,7 +1381,7 @@
             continue;
         }
         localCount++;
-        if (item.thumbnailURL.length == 0 &&
+        if (![self hasArtworkForItem:item] &&
             [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
             [targets addObject:item];
         }
@@ -1255,7 +1413,7 @@
     }
     NSMutableArray<OTItem *> *valid = [NSMutableArray array];
     for (OTItem *item in targets) {
-        if (item.isLocalFile && item.thumbnailURL.length == 0 &&
+        if (item.isLocalFile && ![self hasArtworkForItem:item] &&
             [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
             [valid addObject:item];
         }
@@ -1265,11 +1423,15 @@
         return;
     }
     self.artworkLookupRunning = YES;
-    NSString *message = valid.count == 1
-        ? @"Buscando la portada de la canción local…"
-        : [NSString stringWithFormat:@"Buscando portadas de %lu canciones locales…", (unsigned long)valid.count];
-    [OTTheme showToast:message inView:self.view];
+    [self showArtworkProgress:0.0 animated:NO];
     [self processArtworkTargets:valid index:0 found:0];
+}
+
+- (void)showArtworkProgress:(CGFloat)progress animated:(BOOL)animated
+{
+    self.artworkProgressView.hidden = NO;
+    [self.view bringSubviewToFront:self.artworkProgressView];
+    [self.artworkProgressView setProgress:progress animated:animated];
 }
 
 #pragma mark - Seleccion multiple
@@ -1375,7 +1537,7 @@
             playableCount++;
         }
         if (item.isLocalFile) {
-            if (item.thumbnailURL.length == 0 &&
+            if (![self hasArtworkForItem:item] &&
                 [[NSFileManager defaultManager] fileExistsAtPath:item.localPath]) {
                 [localTargets addObject:item];
             }
@@ -1497,7 +1659,7 @@
         ? (items[0].title ?: @"1 canción")
         : [NSString stringWithFormat:@"%lu canciones seleccionadas", (unsigned long)items.count];
     OTSheetViewController *sheet = [OTSheetViewController sheetWithTitle:title
-                                                                subtitle:@"Acciones para la selección"
+                                                                subtitle:@"Elige qué hacer"
                                                                  actions:actions];
     [sheet presentFrom:self];
 }
@@ -1506,6 +1668,7 @@
 {
     if (index >= (NSInteger)targets.count) {
         self.artworkLookupRunning = NO;
+        [self showArtworkProgress:1.0 animated:YES];
         OTPlaylist *playlist = [[OTStore sharedStore] playlistWithId:self.playlistId];
         if (playlist) {
             self.playlist = playlist;
@@ -1521,6 +1684,14 @@
                        (long)found, (unsigned long)targets.count];
         }
         [OTTheme showToast:message inView:self.view];
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && !strongSelf.artworkLookupRunning) {
+                strongSelf.artworkProgressView.hidden = YES;
+            }
+        });
         return;
     }
     OTItem *item = targets[index];
@@ -1561,6 +1732,8 @@
                 }
                 newFound++;
             }
+            CGFloat done = (CGFloat)(index + 1) / (CGFloat)targets.count;
+            [strongSelf showArtworkProgress:done animated:YES];
             [strongSelf processArtworkTargets:targets index:index + 1 found:newFound];
         });
     }];
