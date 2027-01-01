@@ -31,11 +31,21 @@ El `.ipa` se publica en **Releases** y en **Artefactos**.
 `build-…` contiene el IPA verificado: `armv7`, mínimo iOS 9.0, firmado con
 `ldid` (listo para AppSync Unified).
 
-La versión **1.0.4** arregla la reproducción sin sesión: usa el perfil
+La versión **1.3.0** añade:
+- **Búsqueda en la cola de reproducción** (filtra por título, artista o álbum y
+  conserva el orden original al reproducir o eliminar).
+- **Portadas manuales para canciones locales**: desde las opciones de una lista
+  o de una pista local, busca la portada con iTunes Search usando el título,
+  el artista y el nombre del archivo, la guarda en caché y la asigna a la lista.
+- **Reproducción anti-bot más robusta**: el flujo de `player` usa una sesión
+  anónima sin cookies compartidas ni caché, renueva el `visitorData` desde
+  YouTube Music (con YouTube como alternativa), añade `playbackContext` y
+  reconoce también los avisos anti-bot localizados en español.
+
+La base de la reproducción sin sesión (versión **1.0.4**) usa el perfil
 `VISIONOS` actual (el mismo que yt-dlp) y **renueva el `visitorData`** al
 empezar, que era lo que hacía que YouTube respondiera «Sign in to confirm you're
-not a bot». Probado contra YouTube: devuelve audio válido para toda la pista.
-El botón ▶ reintenta la canción.
+not a bot». El botón ▶ reintenta la canción.
 
 ## Licencia
 

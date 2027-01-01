@@ -143,6 +143,17 @@ y se envía `Authorization`, `cookie` y `X-Goog-AuthUser: 0`
 terceros; caduca al cerrar sesión en el navegador. **Desde 1.0.4 no hace falta
 para reproducir contenido público.**
 
+## 3.6 Actualización 1.3.0
+
+El flujo de `player` usa ahora una `NSURLSession` efímera sin cookies
+compartidas ni caché (`streamSession` en `OTInnertube.m`). El GET a
+`music.youtube.com` para renovar `visitorData` lleva marca de tiempo para
+evitar caché y, si esa página no lo incluye, prueba `www.youtube.com`. La
+petición `player` incluye `playbackContext` y el detector de bloqueo reconoce
+también motivos localizados (`anti-bot`, `robot`, `inicia sesión`,
+`bloqueado`…). Así el visitante renovado no se mezcla con cookies viejas de
+YouTube Music guardadas por la sesión principal de la app.
+
 ## 4. Equivalente en iTube (videos)
 
 iTube usa la misma idea en su núcleo Rust y en `ITNet.m`/`ITPlayerEngine.m`:

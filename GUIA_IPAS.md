@@ -22,7 +22,8 @@ IPA ya publicados en GitHub **Releases**:
 
 | Versión | Release | IPA | Tamaño |
 | --- | --- | --- | --- |
-| 1.2.0 (última) | `build-20261231-234134` | `com.lofturb.opentune9_1.2.0.ipa` | 930 000 bytes |
+| 1.3.0 (última) | `build-20270101-000403` | `com.lofturb.opentune9_1.3.0.ipa` | 949 249 bytes |
+| 1.2.0 | `build-20261231-234134` | `com.lofturb.opentune9_1.2.0.ipa` | 930 000 bytes |
 | 1.1.0 | `build-20261108-182150` | `com.lofturb.opentune9_1.1.0.ipa` | 838 711 bytes |
 | 1.0.4 | `build-20261107-*` | `com.lofturb.opentune9_1.0.4.ipa` | 514 629 bytes |
 | 1.0.3 | — | `com.lofturb.opentune9_1.0.3.ipa` | 512 085 bytes |
@@ -54,7 +55,7 @@ Copias locales en `dist/` (versiones 1.0.0 a 1.0.4) con su SHA-256:
 
 | App | Bundle ID | Ejecutable | Versión de la app |
 | --- | --- | --- | --- |
-| OpenTune 9 | `com.lofturb.opentune9` | `OpenTune9` | 1.2.0 |
+| OpenTune 9 | `com.lofturb.opentune9` | `OpenTune9` | 1.3.0 |
 | iTube | `com.lofturb.itube` | `iTube` | 1.0.0 |
 
 ## 2. De dónde salen los IPA (GitHub Actions)
