@@ -31,16 +31,25 @@ El `.ipa` se publica en **Releases** y en **Artefactos**.
 `build-…` contiene el IPA verificado: `armv7`, mínimo iOS 9.0, firmado con
 `ldid` (listo para AppSync Unified).
 
-La versión **1.3.0** añade:
-- **Búsqueda en la cola de reproducción** (filtra por título, artista o álbum y
-  conserva el orden original al reproducir o eliminar).
-- **Portadas manuales para canciones locales**: desde las opciones de una lista
-  o de una pista local, busca la portada con iTunes Search usando el título,
-  el artista y el nombre del archivo, la guarda en caché y la asigna a la lista.
-- **Reproducción anti-bot más robusta**: el flujo de `player` usa una sesión
-  anónima sin cookies compartidas ni caché, renueva el `visitorData` desde
-  YouTube Music (con YouTube como alternativa), añade `playbackContext` y
-  reconoce también los avisos anti-bot localizados en español.
+La versión **1.4.0** añade:
+- **Añadir a lista desde el reproductor**: el menú de tres puntos permite
+  guardar la canción actual en una lista existente o en una nueva.
+- **Selección múltiple en listas**: mantén pulsada una canción para entrar en
+  modo selección y aplicar acciones en lote (añadir a la cola o a otra lista,
+  descargar, eliminar descargas, quitar de la lista o buscar portadas locales).
+- **Descargas más rápidas**: descargador con segmentos y conexiones en paralelo
+  (hasta 8 para archivos grandes, 4 para medianos y 1 para pequeños o servidores
+  sin soporte de rangos), con reintentos por segmento.
+- **Reproducción fiel a la lista original**: la búsqueda y los filtros de una
+  lista solo cambian las filas visibles; al reproducir y avanzar se respeta el
+  orden completo de la lista original.
+- **Portadas locales corregidas**: la búsqueda manual de portada conserva viva
+  la consulta hasta recibir la respuesta y actualiza las miniaturas de la lista
+  y su cabecera.
+- Las canciones locales ya no muestran un icono de descarga inútil.
+
+La versión **1.3.0** añadió la búsqueda en la cola de reproducción, las
+portadas manuales para canciones locales y una sesión anti-bot más robusta.
 
 La base de la reproducción sin sesión (versión **1.0.4**) usa el perfil
 `VISIONOS` actual (el mismo que yt-dlp) y **renueva el `visitorData`** al
